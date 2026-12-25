@@ -1,6 +1,6 @@
 # Sourcewright
 
-Give it a topic and a team of agents returns a researched, cited, reviewed and illustrated document: either a technical blog article or a research report. Built with LangGraph, OpenAI, Tavily, Gemini and Streamlit.
+Give it a topic and a team of agents returns a researched, cited and reviewed document: either a technical blog article or a research report. Built with LangGraph, OpenAI, Tavily and Streamlit.
 
 ## Pipeline
 
@@ -24,7 +24,7 @@ flowchart LR
 | Assembler | Merges sections and removes any link that research did not find |
 | Critic | Scores the draft out of 10 with strengths, improvements and a verdict |
 | Reviser | Rewrites using the feedback; the highest scoring draft is kept |
-| Publisher | Adds up to 3 diagrams and a source list, then saves the run |
+| Publisher | Adds the source list, then saves the run |
 
 ## Highlights
 
@@ -33,7 +33,7 @@ flowchart LR
 - **Self-review loop:** you set the target score and the maximum number of revisions.
 - **Safe page reading:** only public web addresses are fetched, with time and size limits.
 - **Live progress:** the web app shows each agent as it works.
-- **History and export:** every run has its own folder, with Markdown and zip downloads.
+- **History and export:** every run has its own folder, with Markdown downloads.
 
 ## Setup
 
@@ -50,8 +50,6 @@ cp .env.example .env             # then add your keys
 |---|---|
 | `OPENAI_API_KEY` | Required |
 | `TAVILY_API_KEY` | Web research. Without it, documents are written with no sources, and news topics stop with a message |
-| `GOOGLE_API_KEY` | Diagrams. Without it, each diagram slot shows a short notice |
-| `CLOUDINARY_*` | Optional permanent image links |
 
 On Streamlit Community Cloud, add the same keys under **App settings, Secrets** and set the main file to `app.py`.
 
@@ -60,7 +58,7 @@ On Streamlit Community Cloud, add the same keys under **App settings, Secrets** 
 ```bash
 streamlit run app.py
 python cli.py "How vector databases work"
-python cli.py "Fusion energy progress" --format report --no-images
+python cli.py "Fusion energy progress" --format report
 ```
 
 Each run is saved to `outputs/<timestamp>-<title>/`.
@@ -87,7 +85,7 @@ sourcewright/
   models.py          Schemas and state
   web.py             Search and page reading
   citations.py       Link checks and source list
-  images.py          Diagrams
+  formatting.py      Maths and punctuation cleanup
   storage.py         Saved runs
 tests/               Offline tests
 ```

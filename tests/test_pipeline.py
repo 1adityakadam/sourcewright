@@ -1,8 +1,8 @@
 """Offline tests: the model and the web are replaced with fakes."""
 import pytest
 
-from sourcewright import citations, graph, images, nodes, storage, web
-from sourcewright.models import (ImagePlan, ImageSpec, Plan, Review, Route, Section, Selection, Source)
+from sourcewright import citations, formatting, graph, nodes, storage, web
+from sourcewright.models import (Plan, Review, Route, Section, Selection, Source)
 
 GOOD = "https://example.com/a"
 
@@ -23,7 +23,7 @@ def fake(monkeypatch, tmp_path):
             return Plan(title="Title", audience="a", tone="t", sections=sections)
         if schema is Review:
             return Review(score=next(scores), strengths=["s"], improvements=["i"], verdict="v")
-        return ImagePlan(images=[])
+        raise AssertionError(schema)
 
     def text(system, user):
         if "Feedback:" in user:
@@ -39,7 +39,7 @@ def fake(monkeypatch, tmp_path):
 
 
 def test_revises_until_target_and_drops_invented_links(fake):
-    updates = list(graph.stream(graph.request("topic", images_enabled=False)))
+    updates = list(graph.stream(graph.request("topic")))
     stages = [stage for stage, _ in updates]
     assert stages.count("write") == 2 and stages.count("revise") == 1 and stages.count("review") == 2
 
@@ -51,13 +51,13 @@ def test_revises_until_target_and_drops_invented_links(fake):
 
 def test_closed_book_skips_research(fake):
     fake["mode"] = "closed_book"
-    stages = [s for s, _ in graph.stream(graph.request("topic", images_enabled=False, max_revisions=0, always_research=False))]
+    stages = [s for s, _ in graph.stream(graph.request("topic", max_revisions=0, always_research=False))]
     assert "search" not in stages and "read" not in stages and "revise" not in stages
 
 
 def test_research_runs_by_default(fake):
     fake["mode"] = "closed_book"
-    stages = [s for s, _ in graph.stream(graph.request("topic", images_enabled=False))]
+    stages = [s for s, _ in graph.stream(graph.request("topic"))]
     assert "search" in stages and "read" in stages
 
 
@@ -75,13 +75,6 @@ def test_image_links_are_not_treated_as_citations():
     text = "![d](https://img.test/x.png) [w](https://en.wikipedia.org/wiki/A_(b))"
     source = Source(title="W", url="https://en.wikipedia.org/wiki/A_(b)")
     assert citations.strip_unknown(text, [source]) == text
-
-
-def test_diagram_placement_and_safe_filename(monkeypatch, tmp_path):
-    monkeypatch.setattr(images, "generate", lambda prompt: b"png")
-    spec = ImageSpec(after_heading="One", filename="../../evil.png", alt="a", caption="c", prompt="p")
-    out = images.insert("## One\n\nbody\n", [spec], tmp_path)
-    assert "![a](images/1_evil.png)" in out and (tmp_path / "images" / "1_evil.png").exists()
 
 
 def test_private_addresses_are_not_fetched():
@@ -109,10 +102,13 @@ def test_search_errors_are_reported(monkeypatch):
         nodes.search({"mode": "hybrid", "queries": ["q"]})
 
 
-def test_failed_diagram_says_why(monkeypatch, tmp_path):
-    def broken(prompt):
-        raise RuntimeError("GOOGLE_API_KEY is not set.")
+def test_latex_delimiters_become_dollar_maths():
+    out = formatting.clean("See \\(d_k\\):\n\\[\n\\text{Attention}(Q,K,V)\n\\]\n")
+    assert "$d_k$" in out and "$$\n\\text{Attention}(Q,K,V)\n$$" in out and "\\[" not in out
+    assert formatting.clean(out) == out
 
-    monkeypatch.setattr(images, "generate", broken)
-    spec = ImageSpec(after_heading="One", filename="d.png", alt="a", caption="c", prompt="p")
-    assert "Reason: GOOGLE_API_KEY is not set." in images.insert("## One\n", [spec], tmp_path)
+
+def test_em_dashes_removed_but_code_and_prices_are_safe():
+    out = formatting.clean("Fast \u2014 and cheap: $5 to $10.\n\n```\nx = '\\(a\\) \u2014'\n```\n")
+    assert out.startswith("Fast, and cheap: \\$5 to \\$10.")
+    assert "x = '\\(a\\) \u2014'" in out

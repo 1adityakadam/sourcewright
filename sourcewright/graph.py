@@ -18,7 +18,7 @@ STAGES = [
     ("assemble", "Assembler", "Merges sections and checks links"),
     ("review", "Critic", "Scores the draft"),
     ("revise", "Reviser", "Rewrites when the score is below target"),
-    ("finish", "Publisher", "Adds diagrams and sources, then saves"),
+    ("finish", "Publisher", "Adds the source list, then saves"),
 ]
 
 
@@ -43,7 +43,6 @@ def request(
     topic: str,
     format: str = "article",
     as_of: Optional[str] = None,
-    images_enabled: bool = True,
     target_score: int = 8,
     max_revisions: int = 1,
     always_research: bool = True,
@@ -52,7 +51,6 @@ def request(
         "topic": topic.strip(),
         "format": format,
         "as_of": as_of or date.today().isoformat(),
-        "images_enabled": images_enabled,
         "target_score": target_score,
         "max_revisions": max_revisions,
         "always_research": always_research,

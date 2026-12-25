@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 from langgraph.types import Send
 
-from . import citations, images, prompts, storage, web
+from . import citations, formatting, prompts, storage, web
 from .llm import ask, ask_structured
-from .models import RECENCY_DAYS, ImagePlan, Plan, Review, Route, Selection, State
+from .models import RECENCY_DAYS, Plan, Review, Route, Selection, State
 
 MAX_READ = 4
 
@@ -119,7 +118,7 @@ def write(payload: dict) -> dict:
 def assemble(state: State) -> dict:
     body = "\n\n".join(text for _, text in sorted(state["sections"], key=lambda item: item[0]))
     draft = f"# {state['plan'].title}\n\n{body}\n"
-    return {"draft": citations.strip_unknown(draft, state.get("sources", [])), "revisions": 0}
+    return {"draft": formatting.clean(citations.strip_unknown(draft, state.get("sources", []))), "revisions": 0}
 
 
 def review(state: State) -> dict:
@@ -146,27 +145,20 @@ def revise(state: State) -> dict:
         f"Draft:\n{state['best_draft']}\n\nFeedback:\n{feedback}\n\nSources:\n{_source_list(state)}",
     )
     return {
-        "draft": citations.strip_unknown(draft, state.get("sources", [])),
+        "draft": formatting.clean(citations.strip_unknown(draft, state.get("sources", []))),
         "revisions": state["revisions"] + 1,
     }
 
 
 def finish(state: State) -> dict:
-    """Add diagrams and the source list, then save the run."""
+    """Add the source list, then save the run."""
     markdown = state["best_draft"].rstrip() + "\n"
     sources = state.get("sources", [])
     run_dir = storage.new_run_dir(state["plan"].title)
 
-    if state.get("images_enabled"):
-        try:
-            specs = ask_structured(ImagePlan, prompts.ILLUSTRATOR, markdown).images
-            markdown = images.insert(markdown, specs, Path(run_dir))
-        except Exception:
-            pass  # diagrams are optional; the document is still complete
-
     references = citations.reference_list(markdown, sources)
     if references:
-        markdown = f"{markdown}\n{references}"
+        markdown = formatting.clean(f"{markdown}\n{references}")
 
     storage.save(
         run_dir,

@@ -13,7 +13,6 @@ def main() -> None:
     parser.add_argument("topic")
     parser.add_argument("--format", choices=["article", "report"], default="article")
     parser.add_argument("--skip-research", action="store_true", help="allow evergreen topics without web research")
-    parser.add_argument("--no-images", action="store_true", help="skip diagram generation")
     parser.add_argument("--target-score", type=int, default=8, choices=range(0, 11), metavar="0-10")
     parser.add_argument("--max-revisions", type=int, default=1)
     args = parser.parse_args()
@@ -24,7 +23,6 @@ def main() -> None:
     inputs = graph.request(
         args.topic,
         format=args.format,
-        images_enabled=not args.no_images,
         target_score=args.target_score,
         max_revisions=args.max_revisions,
         always_research=not args.skip_research,

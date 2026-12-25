@@ -54,24 +54,11 @@ class Review(BaseModel):
     verdict: str
 
 
-class ImageSpec(BaseModel):
-    after_heading: str = Field(..., description="Exact text of the '## ' heading the image belongs under.")
-    filename: str
-    alt: str
-    caption: str
-    prompt: str
-
-
-class ImagePlan(BaseModel):
-    images: List[ImageSpec] = Field(default_factory=list)
-
-
 class State(TypedDict, total=False):
     # request
     topic: str
     format: Format
     as_of: str
-    images_enabled: bool
     always_research: bool
     target_score: int
     max_revisions: int

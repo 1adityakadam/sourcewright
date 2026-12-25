@@ -6,7 +6,5 @@ langgraph>=1.0
 langchain-core>=1.0
 langchain-openai>=1.0
 tavily-python>=0.5
-google-genai>=1.0
-cloudinary>=1.40
 requests>=2.31
 beautifulsoup4>=4.12

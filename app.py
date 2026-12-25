@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import importlib
 import os
-import re
 import threading
 import time
 from datetime import date
@@ -20,37 +19,12 @@ except Exception:
     pass  # no secrets file: fall back to .env
 
 import theme
-from sourcewright import storage  # light; the AI libraries are loaded later
+from sourcewright import formatting, storage  # light; the AI libraries are loaded later
 
-IMAGE_LINE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+)\)\n\*(.*)\*$", re.MULTILINE)
-
-
-# A saved run never changes, so its title and zip only need to be read once.
+# A saved run never changes, so its title only needs to be read once.
 @st.cache_data(show_spinner=False, max_entries=100)
 def run_title(run_dir: str) -> str:
     return storage.load(Path(run_dir)).get("title", Path(run_dir).name)
-
-
-@st.cache_data(show_spinner=False, max_entries=10)
-def run_bundle(run_dir: str) -> bytes:
-    return storage.bundle(Path(run_dir))
-
-
-def render(markdown: str, run_dir: Path) -> None:
-    """Render Markdown, loading diagrams that are stored inside the run folder."""
-    position = 0
-    for match in IMAGE_LINE.finditer(markdown):
-        st.markdown(markdown[position : match.start()])
-        _, link, caption = match.groups()
-        target = link if link.startswith("https://") else (run_dir / link).resolve()
-        if isinstance(target, str):
-            st.image(target, caption=caption)
-        elif target.is_relative_to(run_dir.resolve()) and target.is_file():
-            st.image(str(target), caption=caption)
-        else:
-            st.caption(f"Missing image: {caption}")
-        position = match.end()
-    st.markdown(markdown[position:])
 
 
 @st.cache_resource(show_spinner=False)
@@ -129,18 +103,17 @@ def show(result: dict) -> None:
 
     document, critique, outline, sources = st.tabs(["Document", "Review", "Plan", "Sources"])
     with document:
-        render(result["final"], run_dir)
-        left, right = st.columns(2)
+        document_text = formatting.clean(result["final"])  # also tidies older saved runs
+        st.markdown(document_text)
         name = storage.slugify(result.get("title", "document"))
-        left.download_button("Download Markdown", result["final"], f"{name}.md", "text/markdown")
-        right.download_button("Download bundle (zip)", run_bundle(str(run_dir)), f"{name}.zip", "application/zip")
+        st.download_button("Download Markdown", document_text, f"{name}.md", "text/markdown")
     with critique:
-        st.subheader(review.get("verdict", "No review saved"))
+        st.subheader(formatting.clean(review.get("verdict", "No review saved")))
         if len(scores) > 1:
             st.caption("Scores by draft: " + ", ".join(map(str, scores)))
         for label, key in (("Strengths", "strengths"), ("Areas to improve", "improvements")):
             st.markdown(f"**{label}**")
-            st.markdown("\n".join(f"- {item}" for item in review.get(key, [])))
+            st.markdown(formatting.clean("\n".join(f"- {item}" for item in review.get(key, []))))
     with outline:
         for section in (result.get("plan") or {}).get("sections", []):
             with st.expander(f"{section['id']}. {section['title']}"):
@@ -174,7 +147,6 @@ with st.sidebar:
     as_of = st.date_input("As-of date", value=date.today())
     with st.expander("Options"):
         always_research = st.checkbox("Always research the web", value=True)
-        images_enabled = st.checkbox("Generate diagrams", value=True)
         target_score = st.slider("Target critic score", 0, 10, 8)
         max_revisions = st.slider("Maximum revisions", 0, 3, 1)
     start = st.button("Generate", type="primary", width="stretch")
@@ -196,7 +168,7 @@ if start:
         st.error("OPENAI_API_KEY is not set. Add it to .env or to Streamlit secrets.")
     else:
         st.session_state.pop("result", None)
-        run_pipeline(topic, kind, as_of.isoformat(), images_enabled, target_score, max_revisions, always_research)
+        run_pipeline(topic, kind, as_of.isoformat(), target_score, max_revisions, always_research)
 
 if "result" in st.session_state:
     show(st.session_state.result)
