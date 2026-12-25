@@ -5,6 +5,7 @@ import importlib
 import os
 import re
 import threading
+import time
 from datetime import date
 from pathlib import Path
 
@@ -22,6 +23,17 @@ import theme
 from sourcewright import storage  # light; the AI libraries are loaded later
 
 IMAGE_LINE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+)\)\n\*(.*)\*$", re.MULTILINE)
+
+
+# A saved run never changes, so its title and zip only need to be read once.
+@st.cache_data(show_spinner=False, max_entries=100)
+def run_title(run_dir: str) -> str:
+    return storage.load(Path(run_dir)).get("title", Path(run_dir).name)
+
+
+@st.cache_data(show_spinner=False, max_entries=10)
+def run_bundle(run_dir: str) -> bytes:
+    return storage.bundle(Path(run_dir))
 
 
 def render(markdown: str, run_dir: Path) -> None:
@@ -44,7 +56,11 @@ def render(markdown: str, run_dir: Path) -> None:
 @st.cache_resource(show_spinner=False)
 def preload() -> threading.Thread:
     """Import the pipeline and its heavy libraries once, without blocking the page."""
-    thread = threading.Thread(target=importlib.import_module, args=("sourcewright.graph",), daemon=True)
+    def load() -> None:
+        time.sleep(3)  # let the browser finish loading the page on small servers
+        importlib.import_module("sourcewright.graph")
+
+    thread = threading.Thread(target=load, daemon=True)
     thread.start()
     return thread
 
@@ -117,7 +133,7 @@ def show(result: dict) -> None:
         left, right = st.columns(2)
         name = storage.slugify(result.get("title", "document"))
         left.download_button("Download Markdown", result["final"], f"{name}.md", "text/markdown")
-        right.download_button("Download bundle (zip)", storage.bundle(run_dir), f"{name}.zip", "application/zip")
+        right.download_button("Download bundle (zip)", run_bundle(str(run_dir)), f"{name}.zip", "application/zip")
     with critique:
         st.subheader(review.get("verdict", "No review saved"))
         if len(scores) > 1:
@@ -145,6 +161,12 @@ def show(result: dict) -> None:
 st.set_page_config(page_title="Sourcewright", page_icon="✒️", layout="wide")
 theme.apply()
 
+# The main text goes first so it appears before the sidebar widgets are drawn.
+theme.header("Sourcewright", "Researched, cited and reviewed writing from a single topic.")
+intro = st.empty()
+if "result" not in st.session_state:
+    intro.info("Enter a topic in the sidebar and choose Generate.")
+
 with st.sidebar:
     st.markdown('<div class="brand">Sourcewright</div>', unsafe_allow_html=True)
     topic = st.text_area("Topic", height=110, placeholder="e.g. How vector databases work")
@@ -160,11 +182,12 @@ with st.sidebar:
     runs = storage.list_runs()
     if runs:
         st.divider()
-        chosen = st.selectbox("History", runs, format_func=lambda p: storage.load(p).get("title", p.name))
+        chosen = st.selectbox("History", runs, format_func=lambda p: run_title(str(p)))
         if st.button("Open", width="stretch"):
             st.session_state.result = storage.load(chosen)
 
-theme.header("Sourcewright", "Researched, cited and reviewed writing from a single topic.")
+if start or "result" in st.session_state:
+    intro.empty()
 
 if start:
     if not topic.strip():
@@ -177,7 +200,5 @@ if start:
 
 if "result" in st.session_state:
     show(st.session_state.result)
-elif not start:
-    st.info("Enter a topic in the sidebar and choose Generate.")
 
 preload()  # last line on purpose: the page is already on screen when loading starts
