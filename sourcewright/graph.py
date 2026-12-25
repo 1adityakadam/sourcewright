@@ -46,6 +46,7 @@ def request(
     images_enabled: bool = True,
     target_score: int = 8,
     max_revisions: int = 1,
+    always_research: bool = True,
 ) -> State:
     return {
         "topic": topic.strip(),
@@ -54,6 +55,7 @@ def request(
         "images_enabled": images_enabled,
         "target_score": target_score,
         "max_revisions": max_revisions,
+        "always_research": always_research,
     }
 
 

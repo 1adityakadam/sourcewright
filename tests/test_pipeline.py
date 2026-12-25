@@ -51,13 +51,19 @@ def test_revises_until_target_and_drops_invented_links(fake):
 
 def test_closed_book_skips_research(fake):
     fake["mode"] = "closed_book"
-    stages = [s for s, _ in graph.stream(graph.request("topic", images_enabled=False, max_revisions=0))]
+    stages = [s for s, _ in graph.stream(graph.request("topic", images_enabled=False, max_revisions=0, always_research=False))]
     assert "search" not in stages and "read" not in stages and "revise" not in stages
+
+
+def test_research_runs_by_default(fake):
+    fake["mode"] = "closed_book"
+    stages = [s for s, _ in graph.stream(graph.request("topic", images_enabled=False))]
+    assert "search" in stages and "read" in stages
 
 
 def test_report_always_researches(fake):
     fake["mode"] = "closed_book"
-    assert nodes.route(graph.request("topic", format="report"))["mode"] == "hybrid"
+    assert nodes.route(graph.request("topic", format="report", always_research=False))["mode"] == "hybrid"
 
 
 def test_news_without_sources_stops():
@@ -101,3 +107,12 @@ def test_search_errors_are_reported(monkeypatch):
     monkeypatch.setattr(web, "search", broken)
     with pytest.raises(RuntimeError, match="invalid API key"):
         nodes.search({"mode": "hybrid", "queries": ["q"]})
+
+
+def test_failed_diagram_says_why(monkeypatch, tmp_path):
+    def broken(prompt):
+        raise RuntimeError("GOOGLE_API_KEY is not set.")
+
+    monkeypatch.setattr(images, "generate", broken)
+    spec = ImageSpec(after_heading="One", filename="d.png", alt="a", caption="c", prompt="p")
+    assert "Reason: GOOGLE_API_KEY is not set." in images.insert("## One\n", [spec], tmp_path)

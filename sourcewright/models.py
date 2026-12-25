@@ -72,6 +72,7 @@ class State(TypedDict, total=False):
     format: Format
     as_of: str
     images_enabled: bool
+    always_research: bool
     target_score: int
     max_revisions: int
     # research

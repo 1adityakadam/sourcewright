@@ -27,8 +27,8 @@ def route(state: State) -> dict:
         Route, prompts.ROUTER, f"Topic: {state['topic']}\nFormat: {state['format']}\nAs of: {state['as_of']}"
     )
     mode = decision.mode
-    if state["format"] == "report" and mode == "closed_book":
-        mode = "hybrid"  # a research report always needs sources
+    if mode == "closed_book" and (state["format"] == "report" or state.get("always_research")):
+        mode = "hybrid"  # reports, and runs that ask for it, are always researched
     queries = decision.queries or ([state["topic"]] if mode != "closed_book" else [])
     return {"mode": mode, "queries": queries[:8]}
 

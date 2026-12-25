@@ -1,12 +1,13 @@
 """Streamlit web app: streamlit run app.py"""
 from __future__ import annotations
 
+import importlib
 import os
 import re
+import threading
 from datetime import date
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 
 # Streamlit secrets become environment variables before the package reads them.
@@ -18,7 +19,7 @@ except Exception:
     pass  # no secrets file: fall back to .env
 
 import theme
-from sourcewright import graph, storage
+from sourcewright import storage  # light; the AI libraries are loaded later
 
 IMAGE_LINE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+)\)\n\*(.*)\*$", re.MULTILINE)
 
@@ -40,20 +41,45 @@ def render(markdown: str, run_dir: Path) -> None:
     st.markdown(markdown[position:])
 
 
-def run_pipeline(inputs: dict) -> None:
+@st.cache_resource(show_spinner=False)
+def preload() -> threading.Thread:
+    """Import the pipeline and its heavy libraries once, without blocking the page."""
+    thread = threading.Thread(target=importlib.import_module, args=("sourcewright.graph",), daemon=True)
+    thread.start()
+    return thread
+
+
+def load_graph():
+    """Wait for the background import if it is still running, then return the module."""
+    preload().join()
+    return importlib.import_module("sourcewright.graph")
+
+
+def run_pipeline(*request: object) -> None:
     """Run the graph once, updating a live card for each agent."""
+    with st.spinner("Getting the agents ready..."):
+        graph = load_graph()
+    inputs = graph.request(*request)
     slots = {key: st.empty() for key, _, _ in graph.STAGES}
     names = {key: (name, note) for key, name, note in graph.STAGES}
     for key, slot in slots.items():
-        slot.markdown(theme.stage(*names[key], "waiting"), unsafe_allow_html=True)
+        if key not in ("search", "read", "revise"):  # optional stages appear only if they run
+            slot.markdown(theme.stage(*names[key], "waiting"), unsafe_allow_html=True)
 
     def mark(key: str, status: str) -> None:
         slots[key].markdown(theme.stage(*names[key], status), unsafe_allow_html=True)
 
     mark("route", "running")
+    scores: list = []
+    revisions = 0
     try:
         for key, update in graph.stream(inputs):
             mark(key, "done")
+            if key == "route" and update.get("mode") != "closed_book":
+                mark("read", "waiting")
+            scores += update.get("scores", [])
+            revisions = update.get("revisions", revisions)
+            rewrite = bool(scores) and max(scores) < inputs["target_score"] and revisions < inputs["max_revisions"]
             upcoming = {
                 "route": "search" if update.get("mode") != "closed_book" else "plan",
                 "search": "read",
@@ -61,6 +87,7 @@ def run_pipeline(inputs: dict) -> None:
                 "plan": "write",
                 "write": "assemble",
                 "assemble": "review",
+                "review": "revise" if rewrite else "finish",
                 "revise": "review",
             }.get(key)
             if upcoming:
@@ -105,8 +132,12 @@ def show(result: dict) -> None:
                 st.markdown("\n".join(f"- {bullet}" for bullet in section["bullets"]))
     with sources:
         if result.get("sources"):
-            table = pd.DataFrame(result["sources"])[["title", "published_at", "url"]]
-            st.dataframe(table, hide_index=True, column_config={"url": st.column_config.LinkColumn()})
+            st.dataframe(
+                result["sources"],
+                hide_index=True,
+                column_order=("title", "published_at", "url"),
+                column_config={"url": st.column_config.LinkColumn()},
+            )
         else:
             st.info("This topic was written without web research.")
 
@@ -120,6 +151,7 @@ with st.sidebar:
     kind = st.radio("Format", ["article", "report"], format_func=str.title, horizontal=True)
     as_of = st.date_input("As-of date", value=date.today())
     with st.expander("Options"):
+        always_research = st.checkbox("Always research the web", value=True)
         images_enabled = st.checkbox("Generate diagrams", value=True)
         target_score = st.slider("Target critic score", 0, 10, 8)
         max_revisions = st.slider("Maximum revisions", 0, 3, 1)
@@ -141,9 +173,11 @@ if start:
         st.error("OPENAI_API_KEY is not set. Add it to .env or to Streamlit secrets.")
     else:
         st.session_state.pop("result", None)
-        run_pipeline(graph.request(topic, kind, as_of.isoformat(), images_enabled, target_score, max_revisions))
+        run_pipeline(topic, kind, as_of.isoformat(), images_enabled, target_score, max_revisions, always_research)
 
 if "result" in st.session_state:
     show(st.session_state.result)
 elif not start:
     st.info("Enter a topic in the sidebar and choose Generate.")
+
+preload()  # last line on purpose: the page is already on screen when loading starts

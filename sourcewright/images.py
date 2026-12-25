@@ -73,7 +73,8 @@ def insert(markdown: str, specs: List[ImageSpec], run_dir: Path) -> str:
         try:
             link = store(generate(spec.prompt), _safe_name(spec.filename, index), run_dir)
         except Exception as error:
-            block = f"> **Diagram unavailable:** {spec.caption} ({type(error).__name__})"
+            reason = " ".join(str(error).split())[:200]
+            block = f"> **Diagram unavailable:** {spec.caption}\n>\n> Reason: {reason}"
         else:
             alt = spec.alt.replace("[", "(").replace("]", ")")
             block = f"![{alt}]({link})\n*{spec.caption}*"
