@@ -141,7 +141,6 @@ if "result" not in st.session_state:
     intro.info("Enter a topic in the sidebar and choose Generate.")
 
 with st.sidebar:
-    st.markdown('<div class="brand">Sourcewright</div>', unsafe_allow_html=True)
     topic = st.text_area("Topic", height=110, placeholder="e.g. How vector databases work")
     kind = st.radio("Format", ["article", "report"], format_func=str.title, horizontal=True)
     as_of = st.date_input("As-of date", value=date.today())

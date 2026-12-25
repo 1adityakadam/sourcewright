@@ -13,7 +13,6 @@ html, body, .stApp { font-family:'Inter', system-ui, sans-serif; color:var(--ink
 .block-container { padding:2.4rem 3rem 4rem; max-width:1280px; }
 section[data-testid="stSidebar"] { background:#efeeec; }
 .stButton > button, .stDownloadButton > button { border-radius:14px; font-weight:500; }
-.brand { font-size:1.25rem; font-weight:700; letter-spacing:-.02em; margin-bottom:1rem; }
 .page-title { font-size:2rem; font-weight:600; letter-spacing:-.02em; margin:0; }
 .page-sub { color:var(--muted); margin:.25rem 0 1.4rem; }
 .card { background:var(--surface); border-radius:20px; padding:1.1rem 1.3rem; margin-bottom:.6rem; }
