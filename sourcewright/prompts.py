@@ -10,6 +10,9 @@ Modes:
 - hybrid: mostly evergreen, but benefits from current examples, tools or figures.
 - open_book: volatile topics such as news, "latest", weekly roundups, pricing or policy.
 
+Use open_book only when the topic itself asks for recent events. A named paper, concept or technique
+is not news, even if it is about AI. A date alone does not make a topic news.
+
 For hybrid and open_book give 3 to 8 specific search queries."""
 
 READER = f"""You choose which search results are worth reading in full.

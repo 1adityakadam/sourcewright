@@ -37,14 +37,36 @@ def after_route(state: State) -> str:
     return "plan" if state["mode"] == "closed_book" else "search"
 
 
-def search(state: State) -> dict:
-    news = state["mode"] == "open_book"
+def _search_all(queries: list, news: bool) -> list:
+    """Run the queries in parallel. Fail loudly only if every one of them failed."""
+    errors = []
+
+    def one(query: str) -> list:
+        try:
+            return web.search(query, news=news)
+        except Exception as error:
+            errors.append(error)
+            return []
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        batches = pool.map(lambda q: web.search(q, news=news), state["queries"])
-        sources = web.dedupe([s for batch in batches for s in batch])
-    if news:
-        sources = web.within(sources, state["as_of"], RECENCY_DAYS["open_book"])
-    return {"sources": sources}
+        batches = list(pool.map(one, queries))
+    if errors and len(errors) == len(queries):
+        raise RuntimeError(f"Web search failed. Check TAVILY_API_KEY. Details: {errors[0]}")
+    return web.dedupe([source for batch in batches for source in batch])
+
+
+def search(state: State) -> dict:
+    if state["mode"] != "open_book":
+        return {"sources": _search_all(state["queries"], news=False)}
+
+    found = _search_all(state["queries"], news=True)
+    recent = web.within(found, state["as_of"], RECENCY_DAYS["open_book"])
+    if recent:
+        return {"sources": recent}
+
+    # Nothing from the last week: widen to a general search instead of stopping.
+    wider = _search_all(state["queries"], news=False)
+    return {"sources": wider, "mode": "hybrid"} if wider else {"sources": []}
 
 
 def read(state: State) -> dict:
@@ -64,7 +86,7 @@ def read(state: State) -> dict:
 def plan(state: State) -> dict:
     if state["mode"] == "open_book" and not state.get("sources"):
         raise RuntimeError(
-            "No recent sources were found for this news topic. Check TAVILY_API_KEY or try a broader topic."
+            "No sources were found for this news topic. Check that TAVILY_API_KEY is set, or try a broader topic."
         )
     outline = ask_structured(
         Plan,

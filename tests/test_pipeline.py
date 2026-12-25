@@ -86,3 +86,18 @@ def test_recency_window_and_rss_dates():
     assert web._iso_date("Mon, 21 Dec 2026 10:00:00 GMT") == "2026-12-21"
     dated = [Source(title="n", url="u", published_at=d) for d in ("2026-12-21", "2026-11-01", None)]
     assert len(web.within(dated, "2026-12-24", 7)) == 1
+
+
+def test_news_search_widens_when_nothing_is_recent(monkeypatch):
+    monkeypatch.setattr(web, "search", lambda q, news=False: [] if news else [Source(title="A", url=GOOD)])
+    update = nodes.search({"mode": "open_book", "queries": ["q"], "as_of": "2026-12-25"})
+    assert update["mode"] == "hybrid" and len(update["sources"]) == 1
+
+
+def test_search_errors_are_reported(monkeypatch):
+    def broken(query, news=False):
+        raise ValueError("invalid API key")
+
+    monkeypatch.setattr(web, "search", broken)
+    with pytest.raises(RuntimeError, match="invalid API key"):
+        nodes.search({"mode": "hybrid", "queries": ["q"]})

@@ -28,7 +28,7 @@ flowchart LR
 
 ## Highlights
 
-- **Adaptive research:** evergreen topics skip the web, news topics only use sources from the last 7 days.
+- **Adaptive research:** evergreen topics skip the web, news topics use sources from the last 7 days and widen the search if there are none.
 - **Checked citations:** links are verified in code against the collected sources, not left to the model.
 - **Self-review loop:** you set the target score and the maximum number of revisions.
 - **Safe page reading:** only public web addresses are fetched, with time and size limits.

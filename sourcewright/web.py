@@ -33,18 +33,15 @@ def _iso_date(value: Optional[str]) -> Optional[str]:
 
 
 def search(query: str, news: bool = False, max_results: int = 6) -> List[Source]:
-    """Return search hits, or an empty list if search is unavailable."""
+    """Return search hits. Without a key the list is empty; API errors are raised."""
     key = os.getenv("TAVILY_API_KEY")
     if not key:
         return []
-    try:
-        from tavily import TavilyClient
+    from tavily import TavilyClient
 
-        response = TavilyClient(api_key=key).search(
-            query=query, max_results=max_results, topic="news" if news else "general"
-        )
-    except Exception:
-        return []
+    response = TavilyClient(api_key=key).search(
+        query=query, max_results=max_results, topic="news" if news else "general"
+    )
 
     return [
         Source(
