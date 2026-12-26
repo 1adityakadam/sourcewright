@@ -205,18 +205,26 @@ sequenceDiagram
     Page-->>You: Document, review, plan and sources
 ```
 
-After each step the page marks that agent's card "done" and the next one "running". The Searcher, Reader and Reviser cards appear only if those steps run.
+While the run is going, the page shows the pipeline as a hand-drawn graph:
+
+- A finished step gets a green tick. The step now running has a moving orange outline.
+- A step that is not needed is faded and marked "skipped".
+- The Writers box counts the sections as they arrive, and the Critic box shows each score.
+- A yellow note says in one sentence what is happening. If a run stops, the failed step turns red.
 
 With four sections and one revision, a researched run makes **10 AI calls**: router 1, reader 1, planner 1, writers 4, critic 2, reviser 1.
 
 ### What you see at the end
 
-- Four figures: critic score, words, sources cited, revisions.
+- A score dial for the critic score, with the target and the points still to gain.
+- Four cards: words per section, sources cited out of those found, the score of each draft, and the sites that supplied the pages.
+- **Score History**: the scores of saved runs, shown once there are at least two.
 - **Document** tab with a Markdown download button.
 - **Review** tab: verdict, scores of each draft, strengths, areas to improve.
 - **Plan** tab: each section's goal and bullets.
 - **Sources** tab: every page found, with date and link.
-- **History** in the sidebar: reopen any of the last 30 runs.
+- **Run graph** tab: the path this run took through the pipeline.
+- **History** button at the top: reopen any of the last 30 runs.
 
 ## 6. When something goes wrong
 
@@ -242,6 +250,8 @@ flowchart TD
     APP["app.py<br/>web page"] --> G["graph.py<br/>order of the steps"]
     CLI["cli.py<br/>command line"] --> G
     APP --> TH["theme.py<br/>styling"]
+    APP --> GV["graph_view.py<br/>pipeline drawing"]
+    APP --> DB["dashboard.py<br/>result charts"]
     APP --> ST["storage.py<br/>saved runs"]
     G --> N["nodes.py<br/>the nine agents"]
     N --> PR["prompts.py<br/>instructions"]
@@ -252,13 +262,15 @@ flowchart TD
     N --> ST
 ```
 
-All files below except `app.py`, `cli.py` and `theme.py` live in the `sourcewright/` folder.
+All files below except `app.py`, `cli.py`, `theme.py`, `graph_view.py` and `dashboard.py` live in the `sourcewright/` folder.
 
 | File | What it is for |
 |---|---|
-| `app.py` | The web page: inputs, live cards, results, history |
+| `app.py` | The web page: search bar, live graph, results, history |
 | `cli.py` | Runs the same pipeline from a terminal |
 | `theme.py` | Colours, cards and layout of the page |
+| `graph_view.py` | Tracks each step's status and draws the pipeline graph |
+| `dashboard.py` | Draws the score dial, the four cards and the score history |
 | `graph.py` | Lists the nine stages and how they connect |
 | `nodes.py` | What each agent does |
 | `prompts.py` | The written instructions given to the model |
@@ -269,7 +281,8 @@ All files below except `app.py`, `cli.py` and `theme.py` live in the `sourcewrig
 | `formatting.py` | Cleans maths symbols and punctuation |
 | `storage.py` | Writes and reads the `outputs/` folder |
 | `config.py` | Reads the model name and output folder from settings |
-| `tests/test_pipeline.py` | Twelve tests that run without any keys |
+| `tests/test_pipeline.py` | Tests of the pipeline that run without any keys |
+| `tests/test_views.py` | Tests of the graph and the dashboard |
 
 ## 8. The data passed from step to step
 

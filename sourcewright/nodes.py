@@ -167,6 +167,7 @@ def finish(state: State) -> dict:
             "topic": state["topic"],
             "format": state["format"],
             "mode": state["mode"],
+            "target_score": state["target_score"],
             "title": state["plan"].title,
             "plan": state["plan"].model_dump(),
             "review": state["best_review"].model_dump(),
