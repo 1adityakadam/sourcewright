@@ -2,9 +2,8 @@
 
 Live @ https://sourcewright.onrender.com/
 
-<img width="2920" height="1634" alt="image" src="https://github.com/user-attachments/assets/af922408-085a-4a64-b555-9ebcb25c5c6e" />
-<img width="2902" height="1554" alt="image" src="https://github.com/user-attachments/assets/35e6efc5-39e4-46ec-bf6c-46daee92639f" />
-<img width="2884" height="1648" alt="image" src="https://github.com/user-attachments/assets/b0987d3d-0d9d-4374-9dda-0fe248cf216e" />
+<img width="1312" height="895" alt="Screenshot 2026-12-26 at 3 46 27 AM" src="https://github.com/user-attachments/assets/111919d1-ac61-4376-8681-2ca257b9f0b5" />
+<img width="1220" height="905" alt="Screenshot 2026-12-26 at 3 47 22 AM" src="https://github.com/user-attachments/assets/8c513b0c-80a4-4c74-a4a5-a61bfdca0046" />
 
 
 Give it a topic and a team of agents returns a researched, cited and reviewed document: either a technical blog article or a research report. Built with LangGraph, OpenAI, Tavily and Streamlit.
