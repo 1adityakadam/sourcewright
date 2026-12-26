@@ -10,6 +10,21 @@ from .models import Source
 _LINK = re.compile(r"(?<!!)\[([^\]]+)\]\((https?://(?:[^()\s]|\([^()\s]*\))+)\)")
 
 
+NO_SOURCES = ("Web research was tried but found no sources. This document was written from general knowledge "
+              "and has not been checked against the web.")
+
+
+def research_failed(mode, sources) -> bool:
+    """True when a run that was meant to use the web ended up with nothing to cite."""
+    return mode in ("hybrid", "open_book") and not sources
+
+
+def add_notice(markdown: str) -> str:
+    """Put the warning under the title, so it travels with the downloaded file."""
+    title, _, rest = markdown.partition("\n")
+    return f"{title}\n\n> **Note:** {NO_SOURCES}\n{rest}"
+
+
 def _norm(url: str) -> str:
     return url.rstrip("/")
 

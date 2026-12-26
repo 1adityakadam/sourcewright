@@ -1,0 +1,8 @@
+[
+  {"topic": "How vector databases work", "format": "article",
+   "good_domains": ["pinecone.io", "weaviate.io", "qdrant.tech", "milvus.io", "arxiv.org", "wikipedia.org"]},
+  {"topic": "How HTTP/3 differs from HTTP/2", "format": "article",
+   "good_domains": ["ietf.org", "rfc-editor.org", "mozilla.org", "cloudflare.com", "wikipedia.org"]},
+  {"topic": "Retrieval augmented generation: methods and failure modes", "format": "report",
+   "good_domains": ["arxiv.org", "aclanthology.org", "openai.com", "microsoft.com", "research.google"]}
+]

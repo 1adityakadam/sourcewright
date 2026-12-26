@@ -5,7 +5,7 @@ import importlib
 import os
 import threading
 import time
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 
 import streamlit as st
@@ -18,34 +18,79 @@ try:
 except Exception:
     pass  # no secrets file: fall back to .env
 
-import dashboard
-import graph_view
-import theme
-from sourcewright import formatting, storage  # light; the AI libraries are loaded later
+from sourcewright import citations, config, formatting, limits, storage, visitor  # light; AI libraries load later
+from ui import dashboard, graph_view, theme
 
-# A saved run never changes, so its title and score only need to be read once.
-@st.cache_data(show_spinner=False, max_entries=100)
-def run_summary(run_dir: str) -> tuple:
-    saved = storage.load(Path(run_dir))
-    return saved.get("title", Path(run_dir).name), (saved.get("review") or {}).get("score")
+# Runs per address per hour and per day, and per day for the whole site. LIMIT_* settings override them.
+RUN_LIMITS = limits.Limits(burst=3, burst_seconds=3600, daily=8, site_daily=40)
 
 
-def run_title(run_dir: str) -> str:
-    return run_summary(run_dir)[0]
+@st.cache_resource(ttl=3600, show_spinner=False)
+def purge_old_runs(root: str) -> None:
+    """Delete expired runs, at most once an hour."""
+    storage.purge()
 
 
 def score_history(runs: list, current: str) -> list:
     """(date, score, title, is_current) for each saved run that has a score, oldest first."""
     points = []
     for run in reversed(runs):
-        title, score = run_summary(str(run))
-        try:
-            day = datetime.strptime(run.name[:8], "%Y%m%d").strftime("%d %b")
-        except ValueError:
-            day = ""
+        title, score = storage.summary(run)
+        saved = storage.saved_at(run)
         if score is not None:
-            points.append((day, score, title, str(run) == current))
+            points.append((saved.strftime("%d %b") if saved else "", score, title, str(run) == current))
     return points
+
+
+def set_result(result: dict, owner: str) -> None:
+    """Show a run. The score history is read here, once, so ordinary reruns never touch saved runs."""
+    st.session_state.result = result
+    st.session_state.points = score_history(storage.list_runs(owner), result["run_dir"])
+    st.session_state.pop("failed", None)
+
+
+def open_run(owner: str, run_id: str) -> None:
+    result = storage.load_run(owner, run_id)  # only ever looks inside this visitor's folder
+    if result:
+        st.session_state.pop("notice", None)
+        set_result(result, owner)
+
+
+def clear_history(owner: str) -> None:
+    storage.clear(owner)
+    for key in ("result", "points", "confirm_clear", "notice", "failed"):
+        st.session_state.pop(key, None)
+
+
+def run_label(run) -> str:
+    title = storage.summary(run)[0]
+    saved = storage.saved_at(run)
+    return f"{title} ({saved:%d %b %H:%M:%S})" if saved else title
+
+
+def history_panel(owner: str) -> None:
+    """The History button. Saved runs are read only while it is open."""
+    panel = st.popover("History", width="stretch", key="history", on_change="rerun")
+    if not panel.open:
+        st.session_state.pop("confirm_clear", None)
+        return
+    with panel:
+        runs = storage.list_runs(owner)
+        if runs:
+            labels = {run.name: run_label(run) for run in runs}
+            chosen = st.selectbox("Saved runs", list(labels), format_func=lambda name: labels.get(name, name))
+            st.button("Open", width="stretch", on_click=open_run, args=(owner, chosen))
+        else:
+            st.caption("No saved runs yet.")
+        st.caption(f"Only this browser can see these. Runs are deleted after {storage.KEEP_DAYS} days.")
+        if st.session_state.get("confirm_clear") and runs:
+            st.warning("Delete all your saved runs? This cannot be undone.")
+            yes, no = st.columns(2)
+            yes.button("Delete all", type="primary", width="stretch", on_click=clear_history, args=(owner,))
+            no.button("Cancel", width="stretch", on_click=st.session_state.pop, args=("confirm_clear", None))
+        else:
+            st.button("Clear history", width="stretch", disabled=not runs,
+                      on_click=st.session_state.__setitem__, args=("confirm_clear", True))
 
 
 @st.cache_resource(show_spinner=False)
@@ -66,32 +111,54 @@ def load_graph():
     return importlib.import_module("sourcewright.graph")
 
 
-def run_pipeline(canvas, *request: object) -> None:
+def stop_with(kind: str, message: str) -> None:
+    """Keep a message across the rerun that switches the Generate button back on."""
+    st.session_state.notice = (kind, message)
+    st.rerun()
+
+
+def run_pipeline(canvas, owner: str, request: tuple) -> None:
     """Run the graph once, redrawing the pipeline picture as each agent finishes."""
     progress = graph_view.Progress()
     progress.start()
     theme.draw(graph_view.render(progress), canvas)
     try:
         graph = load_graph()
-        inputs = graph.request(*request)
+        inputs = graph.request(*request, owner=owner)
         for key, update in graph.stream(inputs):
             progress.advance(key, update, inputs["target_score"], inputs["max_revisions"])
             theme.draw(graph_view.render(progress), canvas)
             if key == "finish":
-                st.session_state.result = storage.load(Path(update["run_dir"]))
+                set_result(storage.load(Path(update["run_dir"])), owner)
     except Exception as error:
         progress.fail()
-        theme.draw(graph_view.render(progress), canvas)
-        st.error(f"The run stopped: {error}")
-        st.stop()
+        st.session_state.failed = progress
+        stop_with("error", f"The run stopped: {error}")
     st.rerun()
 
 
-def show(result: dict, runs: list) -> None:
+def run_within_limits(canvas, body, owner: str, request: tuple) -> None:
+    """Every paid run passes through here: a free slot first, then the counted limit."""
+    try:
+        with limits.slot("run", size=config.max_concurrent_runs()):
+            refusal = limits.take(RUN_LIMITS)
+            if refusal:
+                stop_with("warning", refusal)
+            st.session_state.pop("result", None)
+            body.empty()  # clear the previous result so it does not linger under the live graph
+            run_pipeline(canvas, owner, request)
+    except limits.Busy as busy:
+        stop_with("warning", str(busy))
+
+
+def show(result: dict) -> None:
     review = result.get("review") or {}
     scores = result.get("scores") or []
+    unsourced = citations.research_failed(result.get("mode"), result.get("sources"))
+    if unsourced:
+        st.warning(citations.NO_SOURCES)
     theme.draw(dashboard.overview(result))
-    points = score_history(runs, result["run_dir"])
+    points = st.session_state.get("points", [])
     if len(points) > 1:
         theme.draw(dashboard.history(points))
 
@@ -121,6 +188,8 @@ def show(result: dict, runs: list) -> None:
                 column_order=("title", "published_at", "url"),
                 column_config={"url": st.column_config.LinkColumn()},
             )
+        elif unsourced:
+            st.info("Web research was tried but found no sources.")
         else:
             st.info("This topic was written without web research.")
     with flow:
@@ -129,17 +198,14 @@ def show(result: dict, runs: list) -> None:
 
 st.set_page_config(page_title="Sourcewright", page_icon="✒️", layout="wide")
 theme.apply()
-runs = storage.list_runs()
+visitor.remember()
+owner = visitor.visitor_id()
+purge_old_runs(str(config.output_dir()))
+pending = st.session_state.pop("pending", None)  # set by Generate; the run happens on this pass
 
 name_side, history_side = st.columns([5, 1], vertical_alignment="center")
 with name_side:
     theme.brand("Sourcewright", "Researched, cited and reviewed writing from a single topic.")
-with history_side:
-    if runs:
-        with st.popover("History", width="stretch"):
-            chosen = st.selectbox("Saved runs", runs, format_func=lambda p: run_title(str(p)))
-            if st.button("Open", width="stretch"):
-                st.session_state.result = storage.load(chosen)
 
 with st.container(key="searchbar"):
     with st.form("search", border=False):
@@ -147,7 +213,8 @@ with st.container(key="searchbar"):
             [5.2, 1.5, 1.3, 1.3], vertical_alignment="center"
         )
         topic = topic_box.text_input(
-            "Topic", placeholder="e.g. How vector databases work", label_visibility="collapsed"
+            "Topic", placeholder="e.g. How vector databases work", label_visibility="collapsed",
+            max_chars=config.MAX_TOPIC_CHARS,
         )
         kind = format_box.selectbox("Format", ["article", "report"], format_func=str.title,
                                     label_visibility="collapsed")
@@ -155,29 +222,44 @@ with st.container(key="searchbar"):
             as_of = st.date_input("As-of date", value=date.today())
             always_research = st.checkbox("Always research the web", value=True)
             target_score = st.slider("Target critic score", 0, 10, 8)
-            max_revisions = st.slider("Maximum revisions", 0, 3, 1)
-        start = button_box.form_submit_button("Generate", type="primary", width="stretch")
+            max_revisions = st.slider("Maximum revisions", 0, config.MAX_REVISIONS, 1)
+        # Switched off while a run is going, so one session can only have one run at a time.
+        start = button_box.form_submit_button("Generate", type="primary", width="stretch",
+                                              disabled=pending is not None)
+
+with history_side:
+    if pending:
+        st.popover("History", width="stretch", disabled=True)  # using it would interrupt the run
+    else:
+        history_panel(owner)
 
 if start:
+    for key in ("notice", "failed"):
+        st.session_state.pop(key, None)
     if not topic.strip():
         st.warning("Please enter a topic.")
-        start = False
+    elif len(topic.strip()) > config.MAX_TOPIC_CHARS:
+        st.warning(f"The topic is too long. Use {config.MAX_TOPIC_CHARS} characters or fewer.")
     elif not os.getenv("OPENAI_API_KEY"):
         st.error("OPENAI_API_KEY is not set. Add it to .env or to Streamlit secrets.")
-        start = False
+    else:
+        st.session_state.pending = (topic, kind, as_of.isoformat(), target_score, max_revisions, always_research)
+        st.rerun()
+
+if "notice" in st.session_state:
+    level, message = st.session_state.notice
+    getattr(st, level)(message)
 
 canvas = st.empty()  # the pipeline graph: shown when idle and while running
 body = st.empty()    # the finished result
 
-if start:
-    st.session_state.pop("result", None)
-    body.empty()  # clear the previous result so it does not linger under the live graph
-    run_pipeline(canvas, topic, kind, as_of.isoformat(), target_score, max_revisions, always_research)
+if pending:
+    run_within_limits(canvas, body, owner, pending)
 
 if "result" in st.session_state:
     with body.container():
-        show(st.session_state.result, runs)
+        show(st.session_state.result)
 else:
-    theme.draw(graph_view.render(graph_view.Progress()), canvas)
+    theme.draw(graph_view.render(st.session_state.get("failed") or graph_view.Progress()), canvas)
 
 preload()  # last line on purpose: the page is already on screen when loading starts

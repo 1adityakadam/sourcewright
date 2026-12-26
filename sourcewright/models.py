@@ -60,6 +60,7 @@ class State(TypedDict, total=False):
     format: Format
     as_of: str
     always_research: bool
+    owner: str  # which visitor's history the run is saved in; empty for the command line
     target_score: int
     max_revisions: int
     # research
@@ -77,5 +78,6 @@ class State(TypedDict, total=False):
     revisions: int
     scores: Annotated[List[int], operator.add]
     # output
+    timings: Annotated[List[tuple], operator.add]  # (stage, start, end)
     run_dir: str
     final: str

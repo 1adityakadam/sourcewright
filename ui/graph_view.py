@@ -5,6 +5,8 @@ import html
 import math
 import random
 
+from sourcewright import timing
+
 INK = "#1e1e1e"
 RED, GREEN, ORANGE = "#e03131", "#2f9e44", "#f76707"
 
@@ -64,6 +66,8 @@ class Progress:
         self.written = 0
         self.scores: list = []
         self.revisions = 0
+        self.records: list = []  # (stage, start, end) as they arrive
+        self.seconds: dict = {}  # stage -> time spent in it
         self.note = IDLE_NOTE
 
     def start(self) -> None:
@@ -76,6 +80,8 @@ class Progress:
 
     def advance(self, key: str, update: dict, target: int, max_revisions: int) -> None:
         """Record that a step finished and mark the one that runs next."""
+        self.records += update.get("timings", [])
+        self.seconds = timing.by_stage(self.records)
         self.status[key] = "done"
         if key == "route":
             if update.get("mode") == "closed_book":
@@ -127,7 +133,11 @@ class Progress:
         if not progress.revisions:
             progress.status["revise"] = "skipped"
         progress.sections = progress.written = len((result.get("plan") or {}).get("sections", []))
+        progress.seconds = result.get("timings") or {}
         progress.note = "State in, state out. The solid lines show the path this run took."
+        if progress.seconds:
+            total = timing.label(sum(progress.seconds.values()))
+            progress.note = f"This run took {total}. The solid lines show the path it took."
         return progress
 
 
@@ -168,13 +178,18 @@ def _caption(key: str, progress: Progress) -> str:
         return "skipped"
     if status == "failed":
         return "stopped here"
+    spent = timing.label(progress.seconds[key]) if key in progress.seconds and status == "done" else ""
     if key == "write" and progress.sections:
+        if spent:
+            return f"{progress.sections} sections in {spent}"
         return f"{progress.written} of {progress.sections} sections drafted"
     if key == "review" and progress.scores:
-        return "scored " + ", then ".join(f"{score}/10" for score in progress.scores[-2:])
+        scores = ", then ".join(f"{score}/10" for score in progress.scores[-2:])
+        return f"{scores} in {spent}" if spent else f"scored {scores}"
     if key == "revise" and progress.revisions:
-        return f"{progress.revisions} rewrite" + ("s" if progress.revisions > 1 else "")
-    return NODES[key][6]
+        rewrites = f"{progress.revisions} rewrite" + ("s" if progress.revisions > 1 else "")
+        return f"{rewrites} in {spent}" if spent else rewrites
+    return f"done in {spent}" if spent else NODES[key][6]
 
 
 def _node(key: str, progress: Progress) -> str:

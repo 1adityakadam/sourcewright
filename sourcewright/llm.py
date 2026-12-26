@@ -10,13 +10,16 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
 from . import config
+from .models import Route, Selection
 
 T = TypeVar("T", bound=BaseModel)
+_FAST_JOBS = (Route, Selection)
 
 
 @lru_cache(maxsize=4)
 def _model(name: str) -> ChatOpenAI:
-    return ChatOpenAI(model=name)
+    # Without a timeout a stalled request can hold a run, and one of the few run slots, for many minutes.
+    return ChatOpenAI(model=name, timeout=config.model_timeout(), max_retries=config.model_retries())
 
 
 def _messages(system: str, user: str) -> list:
@@ -29,4 +32,5 @@ def ask(system: str, user: str) -> str:
 
 
 def ask_structured(schema: Type[T], system: str, user: str) -> T:
-    return _model(config.text_model()).with_structured_output(schema).invoke(_messages(system, user))
+    name = config.fast_model() if schema in _FAST_JOBS else config.text_model()
+    return _model(name).with_structured_output(schema).invoke(_messages(system, user))

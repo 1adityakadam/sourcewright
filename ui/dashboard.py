@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from urllib.parse import urlparse
 
 from sourcewright import citations
-from theme import esc
+from ui.theme import esc
 
 MODES = {"closed_book": "No web search", "hybrid": "Web research", "open_book": "Latest news"}
 DARK, ORANGE, FAINT = "#1a1613", "#ff6b35", "#d8d0c6"
@@ -138,6 +138,8 @@ def overview(result: dict) -> str:
     mode = MODES.get(result.get("mode"), "Unknown")
     revisions = max(len(scores) - 1, 0)
 
+    failed = citations.research_failed(result.get("mode"), sources)
+    no_sites = "Research found no sources" if failed else "Written without web research"
     words = _card("Words", f"{total:,}", "", _bars(counts), f"{len(sections)} sections",
                   f"Longest: {longest}" if longest else "", style="warm")
     cited = _card("Sources cited", str(result.get("cited", 0)), f"/{len(sources)}",
@@ -147,7 +149,7 @@ def overview(result: dict) -> str:
                    "Score of each draft", f"{revisions} revision{'' if revisions == 1 else 's'}",
                    chip=f"+{max(scores) - scores[0]} pts" if scores and max(scores) > scores[0] else "")
     sites = _card("Sites", str(len({_site(s["url"]) for s in sources})), "",
-                  _site_rows(sources, used) if sources else '<p class="none">Written without web research</p>',
+                  _site_rows(sources, used) if sources else f'<p class="none">{no_sites}</p>',
                   "Filled dots are cited", f"{len(sources)} pages")
 
     target = result.get("target_score")

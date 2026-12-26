@@ -1,12 +1,13 @@
 """Wiring of the LangGraph pipeline, shared by the web app and the command line."""
 from __future__ import annotations
 
+import time
 from datetime import date
 from typing import Iterator, Optional, Tuple
 
 from langgraph.graph import END, START, StateGraph
 
-from . import nodes
+from . import config, nodes
 from .models import State
 
 STAGES = [
@@ -22,10 +23,19 @@ STAGES = [
 ]
 
 
+def _timed(key: str, node):
+    def run(state):
+        start = time.perf_counter()
+        update = node(state)
+        return {**update, "timings": [(key, start, time.perf_counter())]}
+
+    return run
+
+
 def build():
     graph = StateGraph(State)
     for key, _, _ in STAGES:
-        graph.add_node(key, getattr(nodes, key))
+        graph.add_node(key, _timed(key, getattr(nodes, key)))
     graph.add_edge(START, "route")
     graph.add_conditional_edges("route", nodes.after_route, ["search", "plan"])
     graph.add_edge("search", "read")
@@ -46,13 +56,21 @@ def request(
     target_score: int = 8,
     max_revisions: int = 1,
     always_research: bool = True,
+    owner: str = "",
 ) -> State:
+    """Check and bound a request. The web app and the command line both come through here."""
+    topic = topic.strip()
+    if not topic:
+        raise ValueError("Please enter a topic.")
+    if len(topic) > config.MAX_TOPIC_CHARS:
+        raise ValueError(f"The topic is too long. Use {config.MAX_TOPIC_CHARS} characters or fewer.")
     return {
-        "topic": topic.strip(),
+        "topic": topic,
+        "owner": owner,
         "format": format,
         "as_of": as_of or date.today().isoformat(),
         "target_score": target_score,
-        "max_revisions": max_revisions,
+        "max_revisions": max(0, min(max_revisions, config.MAX_REVISIONS)),
         "always_research": always_research,
     }
 

@@ -1,0 +1,122 @@
+{
+  "label": "after",
+  "simulated": {
+    "model_call_seconds": 1.0,
+    "web_call_seconds": 0.5
+  },
+  "typical_first_run": {
+    "model_calls": 12,
+    "model_calls_by_stage": {
+      "route": 1,
+      "read": 1,
+      "plan": 1,
+      "write": 6,
+      "review": 2,
+      "revise": 1
+    },
+    "chars_sent": 207150,
+    "chars_sent_by_stage": {
+      "route": 613,
+      "read": 9173,
+      "plan": 20910,
+      "write": 89970,
+      "review": 57535,
+      "revise": 28949
+    },
+    "chars_per_writer": 14995,
+    "web_searches": 6,
+    "page_downloads": 4,
+    "seconds_total": 8.58,
+    "seconds_by_stage": {
+      "route": 1.01,
+      "search": 1.01,
+      "read": 1.51,
+      "plan": 1.01,
+      "write": 1.02,
+      "assemble": 0.0,
+      "review": 2.01,
+      "revise": 1.01,
+      "finish": 0.01
+    }
+  },
+  "typical_same_topic_again": {
+    "model_calls": 12,
+    "model_calls_by_stage": {
+      "route": 1,
+      "read": 1,
+      "plan": 1,
+      "write": 6,
+      "review": 2,
+      "revise": 1
+    },
+    "chars_sent": 207150,
+    "chars_sent_by_stage": {
+      "route": 613,
+      "read": 9173,
+      "plan": 20910,
+      "write": 89970,
+      "review": 57535,
+      "revise": 28949
+    },
+    "chars_per_writer": 14995,
+    "web_searches": 0,
+    "page_downloads": 0,
+    "seconds_total": 7.07,
+    "seconds_by_stage": {
+      "route": 1.01,
+      "search": 0.0,
+      "read": 1.01,
+      "plan": 1.01,
+      "write": 1.01,
+      "assemble": 0.0,
+      "review": 2.01,
+      "revise": 1.01,
+      "finish": 0.01
+    }
+  },
+  "runaway_20_sections_10_revisions": {
+    "model_calls": 18,
+    "model_calls_by_stage": {
+      "route": 1,
+      "read": 1,
+      "plan": 1,
+      "write": 8,
+      "review": 4,
+      "revise": 3
+    },
+    "chars_sent": 371568,
+    "chars_sent_by_stage": {
+      "route": 613,
+      "read": 9173,
+      "plan": 20910,
+      "write": 119911,
+      "review": 125953,
+      "revise": 95008
+    },
+    "chars_per_writer": 14989,
+    "web_searches": 0,
+    "page_downloads": 0,
+    "seconds_total": 0.03,
+    "seconds_by_stage": {
+      "route": 0.01,
+      "search": 0.0,
+      "read": 0.0,
+      "plan": 0.0,
+      "write": 0.01,
+      "assemble": 0.0,
+      "review": 0.0,
+      "revise": 0.0,
+      "finish": 0.0
+    }
+  },
+  "abuse_10_new_sessions": {
+    "new_sessions": 10,
+    "runs_started": 3,
+    "model_calls": 24
+  },
+  "page_rerun_ms_by_saved_runs": {
+    "0": 9.1,
+    "30": 9.9,
+    "1000": 10.7
+  }
+}

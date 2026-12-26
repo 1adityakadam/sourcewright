@@ -1,0 +1,181 @@
+{
+  "mode": "fixtures",
+  "source_choice": {
+    "writer_recall_all_sources": 1.0,
+    "writer_recall_trimmed": 1.0,
+    "writer_source_chars_all": 1877,
+    "writer_source_chars_trimmed": 1684
+  },
+  "grounding": {
+    "claims": 12,
+    "word_check_agrees_with_label": 9,
+    "word_check_accepted_unsupported": 2,
+    "word_check_rejected_supported": 1
+  },
+  "topics": [
+    {
+      "topic": "How vector databases work",
+      "source_choice": {
+        "found_recall": 1.0,
+        "read_precision": 1.0,
+        "read_recall": 0.5,
+        "writers": [
+          {
+            "section": "What a vector database is",
+            "needed": 1,
+            "recall_all_sources": 1.0,
+            "recall_trimmed": 1.0,
+            "missed": [],
+            "chars_all_sources": 2182,
+            "chars_trimmed": 1884
+          },
+          {
+            "section": "Indexing",
+            "needed": 2,
+            "recall_all_sources": 1.0,
+            "recall_trimmed": 1.0,
+            "missed": [],
+            "chars_all_sources": 2182,
+            "chars_trimmed": 1884
+          },
+          {
+            "section": "Scaling across machines",
+            "needed": 2,
+            "recall_all_sources": 1.0,
+            "recall_trimmed": 1.0,
+            "missed": [],
+            "chars_all_sources": 2182,
+            "chars_trimmed": 1884
+          },
+          {
+            "section": "Memory footprint",
+            "needed": 2,
+            "recall_all_sources": 1.0,
+            "recall_trimmed": 1.0,
+            "missed": [],
+            "chars_all_sources": 2182,
+            "chars_trimmed": 1884
+          }
+        ]
+      },
+      "grounding": {
+        "labelled_supported": 4,
+        "claims": [
+          {
+            "sentence": "A vector database stores embeddings and returns the nearest stored vectors.",
+            "labelled": true,
+            "word_check": true
+          },
+          {
+            "sentence": "HNSW builds a layered graph and search moves down from the sparse top layer.",
+            "labelled": true,
+            "word_check": true
+          },
+          {
+            "sentence": "HNSW is exact, so it never misses a true neighbour.",
+            "labelled": false,
+            "word_check": false
+          },
+          {
+            "sentence": "Searching more clusters raises recall and costs more time.",
+            "labelled": true,
+            "word_check": true
+          },
+          {
+            "sentence": "An inverted file index cuts search time by 90 percent.",
+            "labelled": false,
+            "word_check": false
+          },
+          {
+            "sentence": "Product quantization compresses vectors to save memory with some loss of accuracy.",
+            "labelled": true,
+            "word_check": true
+          }
+        ],
+        "invented_links_removed": true
+      }
+    },
+    {
+      "topic": "How HTTP/3 differs from HTTP/2",
+      "source_choice": {
+        "found_recall": 1.0,
+        "read_precision": 1.0,
+        "read_recall": 0.42857142857142855,
+        "writers": [
+          {
+            "section": "Transport",
+            "needed": 2,
+            "recall_all_sources": 1.0,
+            "recall_trimmed": 1.0,
+            "missed": [],
+            "chars_all_sources": 1572,
+            "chars_trimmed": 1484
+          },
+          {
+            "section": "Head of line blocking",
+            "needed": 2,
+            "recall_all_sources": 1.0,
+            "recall_trimmed": 1.0,
+            "missed": [],
+            "chars_all_sources": 1572,
+            "chars_trimmed": 1484
+          },
+          {
+            "section": "Mobile networks",
+            "needed": 1,
+            "recall_all_sources": 1.0,
+            "recall_trimmed": 1.0,
+            "missed": [],
+            "chars_all_sources": 1572,
+            "chars_trimmed": 1484
+          },
+          {
+            "section": "Drawbacks",
+            "needed": 3,
+            "recall_all_sources": 1.0,
+            "recall_trimmed": 1.0,
+            "missed": [],
+            "chars_all_sources": 1572,
+            "chars_trimmed": 1484
+          }
+        ]
+      },
+      "grounding": {
+        "labelled_supported": 4,
+        "claims": [
+          {
+            "sentence": "HTTP/3 runs over QUIC instead of TCP.",
+            "labelled": true,
+            "word_check": true
+          },
+          {
+            "sentence": "QUIC builds TLS 1.3 encryption into the handshake.",
+            "labelled": true,
+            "word_check": true
+          },
+          {
+            "sentence": "In HTTP/2 one lost packet stalls every stream on the connection.",
+            "labelled": true,
+            "word_check": true
+          },
+          {
+            "sentence": "HTTP/2 keeps every stream moving when one packet is lost.",
+            "labelled": false,
+            "word_check": true
+          },
+          {
+            "sentence": "A dropped datagram holds up just its own channel.",
+            "labelled": true,
+            "word_check": false
+          },
+          {
+            "sentence": "A new QUIC connection needs three round trips.",
+            "labelled": false,
+            "word_check": true
+          }
+        ],
+        "invented_links_removed": true
+      }
+    }
+  ]
+}

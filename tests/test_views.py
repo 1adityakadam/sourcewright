@@ -1,8 +1,7 @@
 """The pipeline graph and the dashboard, checked without a browser."""
 import xml.etree.ElementTree as ET
 
-import dashboard
-import graph_view
+from ui import dashboard, graph_view
 from sourcewright.models import Plan, Section
 
 
