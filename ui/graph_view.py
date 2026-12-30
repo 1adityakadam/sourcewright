@@ -9,32 +9,34 @@ BORDER, LINE, TAKEN = "#d9dde5", "#c3c9d4", "#667085"
 WIDTH, HEIGHT = 190, 104  # every card is the same size
 
 # key: (centre x, centre y, title, short description)
+# Every box in a row has the same centre y. The Reviser sits straight under the Critic, which it loops with.
+TOP, MIDDLE, BOTTOM = 100, 300, 460
 NODES = {
-    "route": (105, 170, "Router", "picks research depth"),
-    "search": (352, 90, "Searcher", "searches the web"),
-    "read": (600, 90, "Reader", "reads the best pages"),
-    "plan": (847, 170, "Planner", "outlines the sections"),
-    "write": (1095, 170, "Writers", "one per section"),
-    "assemble": (1095, 380, "Assembler", "merges, checks links"),
-    "review": (847, 380, "Critic", "scores the draft"),
-    "revise": (600, 480, "Reviser", "rewrites below target"),
-    "finish": (352, 380, "Publisher", "adds sources, saves"),
-    "store": (105, 380, "Saved run", "outputs/"),
+    "route": (105, TOP, "Router", "picks research depth"),
+    "search": (352, TOP, "Searcher", "searches the web"),
+    "read": (600, TOP, "Reader", "reads the best pages"),
+    "plan": (847, TOP, "Planner", "outlines the sections"),
+    "write": (1095, TOP, "Writers", "one per section"),
+    "assemble": (1095, MIDDLE, "Assembler", "merges, checks links"),
+    "review": (847, MIDDLE, "Critic", "scores the draft"),
+    "revise": (847, BOTTOM, "Reviser", "rewrites below target"),
+    "finish": (352, MIDDLE, "Publisher", "adds sources, saves"),
+    "store": (105, MIDDLE, "Saved run", "outputs/"),
 }
 
-# (from, to): the curve between the two cards
+# (from, to): the line between the two boxes
 EDGES = {
-    ("route", "search"): "M200 170 C232 170 225 90 257 90",
-    ("search", "read"): "M447 90 L505 90",
-    ("read", "plan"): "M695 90 C727 90 720 170 752 170",
-    ("route", "plan"): "M200 170 C235 170 245 208 290 208 L665 208 C710 208 715 170 752 170",  # skips research
-    ("plan", "write"): "M942 170 L1000 170",
-    ("write", "assemble"): "M1095 222 L1095 328",
-    ("assemble", "review"): "M1000 380 L942 380",
-    ("review", "finish"): "M752 380 L447 380",
-    ("review", "revise"): "M752 380 C712 380 735 466 695 466",
-    ("revise", "review"): "M695 498 C775 498 847 490 847 432",
-    ("finish", "store"): "M257 380 L200 380",
+    ("route", "search"): "M200 100 L257 100",
+    ("search", "read"): "M447 100 L505 100",
+    ("read", "plan"): "M695 100 L752 100",
+    ("route", "plan"): "M105 152 C105 180 120 194 150 194 L802 194 C832 194 847 180 847 152",  # skips research
+    ("plan", "write"): "M942 100 L1000 100",
+    ("write", "assemble"): "M1095 152 L1095 248",
+    ("assemble", "review"): "M1000 300 L942 300",
+    ("review", "finish"): "M752 300 L447 300",
+    ("review", "revise"): "M820 352 L820 408",
+    ("revise", "review"): "M874 408 L874 352",
+    ("finish", "store"): "M257 300 L200 300",
 }
 
 RUNNING_NOTES = {
@@ -247,6 +249,6 @@ def render(progress: Progress) -> str:
     edges = "".join(_edge(source, target, progress) for source, target in EDGES)
     nodes = "".join(_node(key, progress) for key in NODES)
     return (f'<div class="graph-card">{_header(progress)}<div class="graph-canvas">'
-            f'<svg class="pipeline" viewBox="0 20 1200 525" role="img" '
+            f'<svg class="pipeline" viewBox="0 30 1200 500" role="img" '
             f'aria-label="Pipeline graph. {esc(progress.note)}">{edges}{nodes}</svg>'
             f'<div class="graph-badge">{esc(progress.note)}</div></div></div>')
