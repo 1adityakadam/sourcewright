@@ -130,42 +130,70 @@ def run_pipeline(canvas, owner: str, request: tuple):
     progress = graph_view.Progress(request[0].strip(), request[1])
     progress.start()
     draft = live_draft.Draft()
+    held: list = []  # what happened from the Writers on: the graph shows it after the last word
     draft_side, graph_side = canvas.container(key="running").columns([2, 3], gap="medium")
-    with draft_side:
-        st.markdown("**Live draft**")
+    with draft_side, st.container(key="draftcard"):
+        theme.draw('<div class="run-head"><div class="run-name"><span class="run-title">Live draft</span>'
+                   '<span class="run-meta">Typed word by word</span></div></div>')
         page = st.container(height=480, key="livedraft", autoscroll=True).empty()
     picture = graph_side.empty()
-    theme.draw(graph_view.render(progress), picture)
+
+    def redraw() -> None:
+        theme.draw(graph_view.render(progress), picture)
+
+    def add_word() -> bool:
+        """Put the next word on the page. The Writers card counts the sections that are fully there."""
+        text = draft.reveal()
+        if not text:
+            return False
+        page.markdown(text)
+        on_screen = draft.sections_on_screen()
+        if on_screen != progress.written:
+            progress.written = on_screen
+            redraw()
+        return True
+
+    def catch_up(pause: float) -> None:
+        """Play the held steps in the order they really happened."""
+        progress.written = 0
+        for key, update in held:
+            progress.advance(key, update, inputs["target_score"], inputs["max_revisions"])
+            if progress.status["write"] != "running":  # the sections are already on screen: one step for them all
+                time.sleep(pause)
+                redraw()
+
+    redraw()
     page.caption(live_draft.WAITING)
     try:
         graph = load_graph()
         inputs = graph.request(*request, owner=owner)
         for event in live_draft.paced(graph.stream_events(inputs)):
             if event is None:  # the next beat: add the next word
-                text = draft.reveal()
-                if text:
-                    page.markdown(text)
+                add_word()
                 continue
             kind, key, update = event
             if kind == "token":
                 draft.token(update["part"], update["text"])
                 continue
-            progress.advance(key, update, inputs["target_score"], inputs["max_revisions"])
             draft.finished(key, update)
-            if key == "finish":  # the result is ready now; the graph says so when the words are all up
+            if key in ("route", "search", "read", "plan"):  # nothing is being typed yet: show it as it happens
+                progress.advance(key, update, inputs["target_score"], inputs["max_revisions"])
+                redraw()
+                continue
+            held.append((key, update))
+            if key == "finish":  # the result is ready; the page opens once the words and the graph are done
                 set_result(storage.load(Path(update["run_dir"])), owner)
-            else:
-                theme.draw(graph_view.render(progress), picture)
     except Exception as error:
+        catch_up(0)  # so the step that failed is the one marked
         progress.fail()
         st.session_state.failed = progress
         stop_with("error", f"The run stopped: {error}")
 
     def show_the_rest() -> None:
-        while text := draft.reveal():
-            page.markdown(text)
+        while add_word():
             time.sleep(live_draft.FRAME)
-        theme.draw(graph_view.render(progress), picture)
+        catch_up(live_draft.STEP)
+        time.sleep(live_draft.STEP)  # let "Finished" be seen
 
     return show_the_rest
 

@@ -240,8 +240,11 @@ While the run is going, the page shows the text on the left as it is written and
 - A finished step says "Complete" with **the time it took**. The step now running has a blue outline, says "In process", and the line leading to it is dashed and moving.
 - A step that is not needed has a dashed border and says "Skipped".
 - The Writers card counts the sections as they arrive, and the Critic card shows each score.
-- **Live draft**: the first draft appears word by word from the top, about 20 words a second. The work and the showing are separate: the agents carry on in the background at full speed, including the review and any rewrite, and the finished page opens as soon as the last word is up. A later section's words are held until the ones above it are on the page. A rewrite does not restart the box; it is in the finished document. The diagram marks the run finished at the same moment the words end.
+- **Live draft**: the first draft appears word by word from the top, about 20 words a second. The work and the showing are separate: the agents carry on in the background at full speed, including the review and any rewrite. A later section's words are held until the ones above it are on the page. A rewrite does not restart the box; it is in the finished document.
+- While words are appearing, the diagram stays on the Writers. After the last word it plays the steps that had already happened, in their real order, 0.15 seconds apart, and then the finished page opens. The times on the cards are the real ones.
 - A label in the bottom right corner of the diagram says in one sentence what is happening. If a run stops, the failed step turns red and the reason is shown above the graph.
+
+**Asking for a length.** A topic such as "a 100 word description of X" or "X in two hundred words" sets the length. The code reads the number, plans one section for every 150 words (at least one), tells the Writers, the Critic and the Reviser the limit, and sends a draft that is more than a quarter too long back to the Reviser whatever its score. It still depends on the model following the limit, and with revisions set to 0 nothing is sent back.
 
 With four sections and one revision, a researched run makes **10 AI calls**: router 1, reader 1, planner 1, writers 4, critic 2, reviser 1. The most any run can make is **18** (8 writers, 4 critic calls, 3 revisions and the 3 single steps), not counting retries after a failed call.
 

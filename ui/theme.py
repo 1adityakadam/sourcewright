@@ -38,7 +38,8 @@ header[data-testid="stHeader"] { background:transparent; }
             padding:0 .2rem .85rem; }
 .run-name { min-width:0; flex:1 1 220px; }
 .run-title { display:block; font-weight:600; line-height:1.35; overflow-wrap:anywhere; }
-.run-meta { display:flex; align-items:center; gap:.55rem; font-size:.76rem; color:#667085; margin-top:.15rem; }
+.run-meta { display:flex; align-items:center; gap:.55rem; font-size:.76rem; color:#667085; margin-top:.15rem;
+            min-height:1.4rem; }
 .run-chip { border:1px solid #b9d0fb; background:#eef5ff; color:#1d4ed8; border-radius:999px; padding:0 .6rem;
             font-weight:600; }
 .run-chip.failed { border-color:#f2c0c0; background:#fff3f3; color:#b42323; }
@@ -130,7 +131,16 @@ body:has(.stApp:not([data-test-script-state="notRunning"])) button[data-sw-busy]
 /* while a run is going: the live draft beside the graph */
 .block-container:has(.st-key-running) { max-width:1500px; }
 .st-key-running svg.pipeline { min-width:0; }
-.st-key-livedraft { background:var(--card); border-radius:24px; border:0; }
+/* The two panels share one top and one bottom: the graph sets the height and the draft scrolls inside it. */
+.st-key-running [data-testid="stMarkdownContainer"]:has(> .graph-card) { margin-bottom:0; }
+.st-key-running [data-testid="stLayoutWrapper"]:has(> .st-key-draftcard),
+.st-key-running [data-testid="stLayoutWrapper"]:has(> .st-key-livedraft) {
+    flex:1 1 0 !important; height:auto !important; min-height:0; }
+.st-key-draftcard { flex:1 1 0; min-height:0; gap:0; background:#fff; border:1px solid #e3e6ec; border-radius:14px;
+                    padding:1rem; }
+.st-key-draftcard [data-testid="stMarkdownContainer"]:has(> .run-head) { margin-bottom:0; }
+.st-key-livedraft { flex:1 1 0 !important; height:auto !important; min-height:0; background:#fbfcfd;
+                    border:1px solid #e3e6ec; border-radius:8px; padding:.8rem 1rem; }
 .st-key-livedraft h1 { font-size:1.2rem; padding:.2rem 0; }
 .st-key-livedraft h2 { font-size:1.02rem; padding:.6rem 0 .1rem; }
 .st-key-livedraft h3 { font-size:.95rem; }
@@ -139,6 +149,7 @@ body:has(.stApp:not([data-test-script-state="notRunning"])) button[data-sw-busy]
 @media (max-width:900px) {
   .st-key-running [data-testid="stHorizontalBlock"] { flex-direction:column; }
   .st-key-running [data-testid="stColumn"] { width:100%; min-width:100%; }
+  .st-key-running [data-testid="stLayoutWrapper"]:has(> .st-key-draftcard) { flex:0 0 440px !important; }
   .overview { grid-template-columns:1fr; }
   .centre { order:-1; }
   .st-key-searchbar { border-radius:28px; padding:1rem; }

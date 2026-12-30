@@ -16,6 +16,7 @@ from sourcewright import citations, formatting
 
 WAITING = "The text appears here as soon as the Writers start."
 FRAME = 0.05  # seconds for each word on screen: about 20 words a second
+STEP = 0.15   # seconds for each step when the graph catches up after the last word
 # one word with the space before it; a whole Markdown link counts as one word so it never shows half written
 _WORD = re.compile(r"\s*(?:[^\s\[]*\[[^\]\n]*\]\([^)\s]*\)\S*|\S+)")
 # a word or link at the very end that is still arriving
@@ -100,6 +101,18 @@ class Draft:
         text = "\n\n".join(piece for piece in pieces if piece)
         # Only links to pages the research really found are shown, as in the finished document.
         return formatting.clean(citations.strip_unknown(text, self.sources)) if text else ""
+
+    def sections_on_screen(self) -> int:
+        """How many sections have all their words on the page."""
+        words = count = 0
+        for key, _ in self.sections:
+            if key not in self.complete:
+                break
+            words += len(_WORD.findall(formatting.clean(citations.strip_unknown(self.parts[key], self.sources))))
+            if words > self.shown:
+                break
+            count += 1
+        return count
 
     def reveal(self) -> Optional[str]:
         """The page text with the next word added, or None when there is nothing new to show."""

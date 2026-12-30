@@ -6,7 +6,7 @@ from streamlit.testing.v1 import AppTest
 
 from sourcewright import citations, limits, nodes, storage, visitor, web
 from sourcewright.models import Plan, Review, Route, Section, Selection, Source
-from ui import live_draft
+from ui import graph_view, live_draft
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
 PAGE = "https://example.com/a"
@@ -115,6 +115,32 @@ def test_the_run_slot_is_free_while_the_last_words_are_still_showing(world, monk
     monkeypatch.setattr(live_draft.Draft, "reveal", reveal)
     app = generate(session())
     assert free[-1] and app.session_state["result"]["title"].startswith("How")
+
+
+def test_the_graph_holds_on_drafting_until_the_words_are_up_then_replays_in_order(world, monkeypatch):
+    monkeypatch.setattr(live_draft, "FRAME", 0.001)
+    monkeypatch.setattr(live_draft, "STEP", 0.001)
+    words, draw, log = live_draft.Draft.reveal, graph_view.render, []
+
+    def reveal(draft):
+        text = words(draft)
+        if text:
+            log.append("word")
+        return text
+
+    def render(progress):
+        running = [key for key, status in progress.status.items() if status == "running"]
+        log.append(running[0] if running else "none")
+        return draw(progress)
+
+    monkeypatch.setattr(live_draft.Draft, "reveal", reveal)
+    monkeypatch.setattr(graph_view, "render", render)
+    generate(session())
+    first = log.index("word")
+    last = len(log) - 1 - log[::-1].index("word")
+    assert set(log[first:last + 1]) <= {"word", "write"}  # only Writers is shown while words appear
+    after = [entry for entry in log[last + 1:] if entry != "write"]  # the Writers card may count its last section
+    assert after[:4] == ["assemble", "review", "finish", "none"]
 
 
 def test_a_failed_run_reports_it_and_switches_the_button_back_on(world):
