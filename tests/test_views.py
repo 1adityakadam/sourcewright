@@ -1,8 +1,8 @@
 """The pipeline graph and the dashboard, checked without a browser."""
 import xml.etree.ElementTree as ET
 
-from ui import dashboard, graph_view
-from sourcewright.models import Plan, Section
+from ui import dashboard, graph_view, live_draft
+from sourcewright.models import Plan, Section, Source
 
 
 def _plan(count):
@@ -52,6 +52,23 @@ def test_saved_run_is_drawn_without_the_reviser_when_it_passed_first_time():
     progress = graph_view.Progress.from_result({"mode": "hybrid", "scores": [9]})
     assert progress.status["revise"] == "skipped" and progress.status["search"] == "done"
     _svg(progress)
+
+
+def test_live_draft_keeps_parallel_writers_apart_and_hides_unknown_links():
+    draft = live_draft.Draft()
+    assert draft.markdown() == ""
+    draft.finished("read", {"sources": [Source(title="A", url="https://a.test/x")]})
+    draft.finished("plan", _plan(2))
+    draft.token(1, "## S1\n\nsecond ")
+    draft.token(0, "## S0\n\n[real](https://a.test/x) [made up](https://b.test/y)")
+    draft.token(1, "section")
+    text = draft.markdown()
+    assert text.index("## S0") < text.index("## S1") and "second section" in text
+    assert "https://a.test/x" in text and "b.test" not in text
+    draft.token("revision", "first rewrite")
+    draft.finished("revise", {"draft": "first rewrite, complete"})
+    draft.token("revision", "second rewrite")
+    assert draft.markdown() == "second rewrite"
 
 
 def test_dashboard_counts_sections_and_escapes_text():

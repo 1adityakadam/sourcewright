@@ -38,7 +38,7 @@ flowchart LR
 - **Checked citations:** links are verified in code against the collected sources, not left to the model.
 - **Self-review loop:** you set the target score and the maximum number of revisions.
 - **Safe page reading:** only public web addresses are fetched, with time and size limits.
-- **Live progress:** the web app draws the pipeline as a graph that fills in as each agent works, with the time each step took.
+- **Live progress:** the web app shows the text as it is written beside a flow diagram of the pipeline, with the time each step took.
 - **Result dashboard:** a critic score dial, charts for words, sources and drafts, and the score history.
 - **Private history and export:** each browser sees only its own runs, can clear them, and they expire after 7 days. Markdown downloads.
 - **Hybrid retrieval:** pages are cut into passages; keyword and pgvector search are combined and reordered by a cross-encoder, so each writer gets the passages that fit its section.

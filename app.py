@@ -19,7 +19,7 @@ except Exception:
     pass  # no secrets file: fall back to .env
 
 from sourcewright import citations, config, formatting, limits, storage, visitor  # light; AI libraries load later
-from ui import dashboard, graph_view, theme
+from ui import dashboard, graph_view, live_draft, theme
 
 RUN_LIMITS = limits.RUN_LIMITS
 
@@ -53,12 +53,14 @@ def open_run(owner: str, run_id: str) -> None:
     if result:
         st.session_state.pop("notice", None)
         set_result(result, owner)
+        st.session_state.redraw = True
 
 
 def clear_history(owner: str) -> None:
     storage.clear(owner)
     for key in ("result", "points", "confirm_clear", "notice", "failed"):
         st.session_state.pop(key, None)
+    st.session_state.redraw = True
 
 
 def run_label(run) -> str:
@@ -67,8 +69,11 @@ def run_label(run) -> str:
     return f"{title} ({saved:%d %b %H:%M:%S})" if saved else title
 
 
+@st.fragment
 def history_panel(owner: str) -> None:
-    """The History button. Saved runs are read only while it is open."""
+    """The History button. Saved runs are read only while it is open, and opening it reruns only this panel."""
+    if st.session_state.pop("redraw", False):
+        st.rerun()  # a saved run was opened or the history cleared: the rest of the page has to change too
     panel = st.popover("History", width="stretch", key="history", on_change="rerun")
     if not panel.open:
         st.session_state.pop("confirm_clear", None)
@@ -117,18 +122,36 @@ def stop_with(kind: str, message: str) -> None:
 
 
 def run_pipeline(canvas, owner: str, request: tuple) -> None:
-    """Run the graph once, redrawing the pipeline picture as each agent finishes."""
+    """Run the graph once: the words as they are written on the left, the pipeline picture on the right."""
     progress = graph_view.Progress()
     progress.start()
-    theme.draw(graph_view.render(progress), canvas)
+    draft = live_draft.Draft()
+    draft_side, graph_side = canvas.container(key="running").columns([2, 3], gap="medium")
+    with draft_side:
+        st.markdown("**Live draft**")
+        page = st.container(height=480, key="livedraft").empty()
+    picture = graph_side.empty()
+    theme.draw(graph_view.render(progress), picture)
+    page.caption(live_draft.WAITING)
+    drawn = 0.0
     try:
         graph = load_graph()
         inputs = graph.request(*request, owner=owner)
-        for key, update in graph.stream(inputs):
-            progress.advance(key, update, inputs["target_score"], inputs["max_revisions"])
-            theme.draw(graph_view.render(progress), canvas)
-            if key == "finish":
-                set_result(storage.load(Path(update["run_dir"])), owner)
+        for kind, key, update in graph.stream_events(inputs):
+            if kind == "token":
+                draft.token(update["part"], update["text"])
+                if time.monotonic() - drawn < 0.25:  # words arrive faster than the page is worth redrawing
+                    continue
+            else:
+                progress.advance(key, update, inputs["target_score"], inputs["max_revisions"])
+                theme.draw(graph_view.render(progress), picture)
+                draft.finished(key, update)
+                if key == "finish":
+                    set_result(storage.load(Path(update["run_dir"])), owner)
+            text = draft.markdown()
+            if text:
+                page.markdown(text)
+                drawn = time.monotonic()
     except Exception as error:
         progress.fail()
         st.session_state.failed = progress
@@ -166,7 +189,7 @@ def show(result: dict) -> None:
         document_text = formatting.clean(result["final"])  # also tidies older saved runs
         st.markdown(document_text)
         name = storage.slugify(result.get("title", "document"))
-        st.download_button("Download Markdown", document_text, f"{name}.md", "text/markdown")
+        st.download_button("Download Markdown", document_text, f"{name}.md", "text/markdown", on_click="ignore")
     with critique:
         st.subheader(formatting.clean(review.get("verdict", "No review saved")))
         if len(scores) > 1:

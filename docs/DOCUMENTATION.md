@@ -234,12 +234,13 @@ sequenceDiagram
     Page-->>You: Document, review, plan and sources
 ```
 
-While the run is going, the page shows the pipeline as a hand-drawn graph:
+While the run is going, the page shows the text on the left as it is written and the pipeline as a flow diagram on the right:
 
 - A finished step gets a green tick and **the time it took**. The step now running has a moving orange outline.
 - A step that is not needed is faded and marked "skipped".
 - The Writers box counts the sections as they arrive, and the Critic box shows each score.
-- A yellow note says in one sentence what is happening. If a run stops, the failed step turns red and the reason is shown above the graph.
+- **Live draft**: the plan's sections fill in word by word while the Writers work side by side, and a rewrite by the Reviser replaces them. Links to pages the research did not find are removed, as in the finished document.
+- A status box says in one sentence what is happening. If a run stops, the failed step turns red and the reason is shown above the graph.
 
 With four sections and one revision, a researched run makes **10 AI calls**: router 1, reader 1, planner 1, writers 4, critic 2, reviser 1. The most any run can make is **18** (8 writers, 4 critic calls, 3 revisions and the 3 single steps), not counting retries after a failed call.
 
@@ -248,6 +249,10 @@ With four sections and one revision, a researched run makes **10 AI calls**: rou
 - A score dial for the critic score, with the target and the points still to gain.
 - Four cards: words per section, sources cited out of those found, the score of each draft, and the sites that supplied the pages.
 - **Score History**: the scores of your saved runs, shown once there are at least two.
+
+### While the page is loading
+
+Every click that needs the server reruns the page. The old page stays sharp (Streamlit fades it by default) and the clicked button shows a spinning circle. Opening History reruns only that panel. A server on a free hosting plan also sleeps when idle, so the first visit after a while is slower, and nothing in the app can change that.
 - **Document** tab with a Markdown download button.
 - **Review** tab: verdict, scores of each draft, strengths, areas to improve.
 - **Plan** tab: each section's goal and bullets.
@@ -357,7 +362,7 @@ A run that stops part way has still used one of your runs, because the model cal
 | One request could be made very expensive | No cap on topic length, sections or command line revisions | Caps in one place used by web and command line | A runaway case fell from 44 model calls to 18 |
 | A stalled model call could hang a run | No timeout set | Timeout and retries | Setting is tested; behaviour against the real service is not |
 | Empty research looked like a normal document | Only the result page hinted at it, and the download said nothing | A notice on screen and in the file | Covered by tests |
-| Opening History during a run would have cancelled it | Making History read only when opened means opening it reloads the page | History and Generate are switched off while a run goes | Seen in a browser check |
+| Opening History during a run would have cancelled it | Making History read only when opened means opening it sends a request to the server | History and Generate are switched off while a run goes | Seen in a browser check |
 | A limit message vanished as soon as it appeared | Switching the button back on reloads the page | The message is kept until the next Generate | Covered by tests |
 | Trimming writer sources dropped one that was needed | With four extracts, a section asking about "processor load" did not match a page that said "CPU" | Six extracts instead of four | Fixture source recall 0.958 with four, 1.0 with six. The number was picked after seeing this, so these fixtures are not independent evidence for it |
 | Slowness was suspected to come from history | Measured, not assumed | None needed for that cause | With 1,000 saved runs a page refresh cost about 16 ms before and 11 ms after. History was not the cause |
@@ -490,7 +495,7 @@ flowchart TD
 | `api.py`, `Dockerfile`, `.github/workflows/ci.yml` | The streaming API, its container, and tests on every push |
 | `sourcewright/retrieval.py`, `sql/retrieval.sql` | Passage search, and its table and function in Postgres |
 | `sourcewright/memory.py` | What a session has already asked for |
-| `ui/theme.py`, `ui/graph_view.py`, `ui/dashboard.py` | Styling, pipeline drawing, result charts |
+| `ui/theme.py`, `ui/graph_view.py`, `ui/live_draft.py`, `ui/dashboard.py` | Styling and loading spinner, pipeline drawing, live draft, result charts |
 | `sourcewright/graph.py` | The nine stages, how they connect, request caps, stage timing |
 | `sourcewright/nodes.py` | What each agent does, including which sources a writer gets |
 | `sourcewright/prompts.py` | The written instructions given to the model |

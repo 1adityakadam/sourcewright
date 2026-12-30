@@ -7,7 +7,7 @@ import streamlit as st
 
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Patrick+Hand&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 :root { --ink:#1a1613; --muted:#8b8177; --paper:#f3eee7; --card:#fffdfa; --accent:#ff6b35; }
 html, body, .stApp, .stApp p, .stApp input, .stApp button, .stApp h1, .stApp h2, .stApp h3 {
     font-family:'Inter', system-ui, sans-serif; }
@@ -35,14 +35,15 @@ header[data-testid="stHeader"] { background:transparent; }
 /* graph */
 .graph-card { background:var(--card); border-radius:28px; padding:1rem 1.2rem; overflow-x:auto; }
 svg.pipeline { width:100%; min-width:760px; height:auto; display:block; }
-svg.pipeline text { font-family:'Patrick Hand', 'Comic Sans MS', cursive; }
+svg.pipeline text { font-family:'Inter', system-ui, sans-serif; }
 svg.pipeline text.tag { paint-order:stroke; stroke:var(--card); stroke-width:8px; stroke-linejoin:round; }
 svg.pipeline .node.waiting { opacity:.6; }
-svg.pipeline .node.skipped { opacity:.3; }
-svg.pipeline .edge.idle { opacity:.4; }
-svg.pipeline .halo { stroke-dasharray:14 9; animation:march .9s linear infinite; }
+svg.pipeline .node.skipped { opacity:.4; }
+svg.pipeline .edge.idle { opacity:.7; }
+svg.pipeline .halo { opacity:.35; animation:pulse 1.4s ease-in-out infinite; }
 svg.pipeline .edge.active .line { animation:march .9s linear infinite; }
-@keyframes march { to { stroke-dashoffset:-46; } }
+@keyframes march { to { stroke-dashoffset:-39; } }
+@keyframes pulse { 50% { opacity:.05; } }
 @media (prefers-reduced-motion:reduce) { svg.pipeline .halo, svg.pipeline .edge.active .line { animation:none; } }
 
 /* dashboard */
@@ -105,13 +106,59 @@ svg.pipeline .edge.active .line { animation:march .9s linear infinite; }
 .stTabs div:has(> [role="tablist"])::before, .stTabs div:has(> [role="tablist"])::after { display:none; }
 .stTabs [role="tabpanel"] { background:var(--card); border-radius:28px; padding:1.4rem 1.8rem; margin-top:.6rem; }
 
+/* loading: the old page stays sharp, and the button that was clicked shows a spinning circle */
+.stApp [data-stale="true"] { opacity:1 !important; transition:none !important; }
+/* The History panel is drawn outside .stApp, so the running state is looked up from the body. */
+body:has(.stApp:not([data-test-script-state="notRunning"])) button[data-sw-busy]::after,
+.stApp:not([data-test-script-state="notRunning"]) .st-key-searchbar button:disabled::after {
+    content:""; flex:none; width:14px; height:14px; margin-left:.5rem; border-radius:50%;
+    border:2px solid currentColor; border-right-color:transparent; animation:spin .7s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+[data-testid="stElementContainer"]:has(> [data-testid="stHtml"] script) { display:none; }  /* no gap for scripts */
+
+/* while a run is going: the live draft beside the graph */
+.block-container:has(.st-key-running) { max-width:1500px; }
+.st-key-running svg.pipeline { min-width:0; }
+.st-key-livedraft { background:var(--card); border-radius:24px; border:0; }
+.st-key-livedraft h1 { font-size:1.2rem; padding:.2rem 0; }
+.st-key-livedraft h2 { font-size:1.02rem; padding:.6rem 0 .1rem; }
+.st-key-livedraft h3 { font-size:.95rem; }
+.stApp .st-key-livedraft p, .st-key-livedraft li { font-size:.86rem; line-height:1.55; }
+
 @media (max-width:900px) {
+  .st-key-running [data-testid="stHorizontalBlock"] { flex-direction:column; }
+  .st-key-running [data-testid="stColumn"] { width:100%; min-width:100%; }
   .overview { grid-template-columns:1fr; }
   .centre { order:-1; }
   .st-key-searchbar { border-radius:28px; padding:1rem; }
 }
 </style>
 """
+
+# Marks the clicked button, so the CSS above knows where to put the spinner. Installed once per page.
+BUSY_JS = """<script>
+(() => {
+  if (window.sourcewrightBusy) return;
+  window.sourcewrightBusy = true;
+  const MARK = "data-sw-busy";
+  const clear = () => document.querySelectorAll(`[${MARK}]`).forEach((b) => b.removeAttribute(MARK));
+  const mark = (b) => {  // tabs, and Options, which opens without reloading, never get one
+    if (!b || b.disabled || b.getAttribute("role") === "tab") return;
+    if (b.closest(".st-key-searchbar") && !b.closest('[data-testid="stFormSubmitButton"]')) return;
+    b.setAttribute(MARK, "");
+  };
+  document.addEventListener("pointerdown", clear, true);
+  document.addEventListener("click", (e) => mark(e.target.closest("button")), true);
+  document.addEventListener("keydown", (e) => {  // Enter in the topic box presses Generate
+    if (e.key === "Enter" && e.target.closest(".st-key-searchbar input"))
+      mark(document.querySelector('.st-key-searchbar [data-testid="stFormSubmitButton"] button'));
+  }, true);
+  new MutationObserver((changes) => {  // the page finished reloading
+    if (changes.some((c) => c.oldValue !== "notRunning"
+        && c.target.getAttribute("data-test-script-state") === "notRunning")) clear();
+  }).observe(document.body, { subtree: true, attributeFilter: ["data-test-script-state"], attributeOldValue: true });
+})();
+</script>"""
 
 LOGO = ('<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="22" fill="#1a1613"/>'
         '<path d="M15 29 L27 12 L31 15 L19 31 L14 32 Z" fill="none" stroke="#fff" stroke-width="2" '
@@ -121,6 +168,7 @@ LOGO = ('<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="22" fill="#1a1613"/
 
 def apply() -> None:
     st.markdown(CSS, unsafe_allow_html=True)
+    st.html(BUSY_JS, unsafe_allow_javascript=True)
 
 
 def esc(value) -> str:
