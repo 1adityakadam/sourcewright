@@ -64,6 +64,7 @@ class State(TypedDict, total=False):
     history: List[dict]  # earlier requests of the same API session
     target_score: int
     max_revisions: int
+    words: int  # a length asked for in the topic; absent when none was
     # research
     mode: Mode
     queries: List[str]
@@ -79,6 +80,8 @@ class State(TypedDict, total=False):
     best_draft: str
     best_review: Review
     revisions: int
+    best_fits: bool   # the best draft is within the asked length
+    needs_work: bool  # below the target score, or too long
     scores: Annotated[List[int], operator.add]
     # output
     timings: Annotated[List[tuple], operator.add]  # (stage, start, end)

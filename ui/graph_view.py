@@ -97,7 +97,8 @@ class Progress:
                 self._run("assemble")
         elif key == "review":
             self.scores += update.get("scores", [])
-            if self.scores and max(self.scores) < target and self.revisions < max_revisions:
+            needs_work = update.get("needs_work", bool(self.scores) and max(self.scores) < target)
+            if needs_work and self.revisions < max_revisions:
                 self._run("revise")
             else:
                 if not self.revisions:

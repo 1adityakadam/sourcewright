@@ -1,12 +1,11 @@
 """The agents. Each function reads the state and returns the fields it changes."""
 from __future__ import annotations
 
-import re
 from concurrent.futures import ThreadPoolExecutor
 
 from langgraph.types import Send
 
-from . import citations, config, formatting, llm, memory, prompts, retrieval, storage, timing, web
+from . import citations, config, formatting, length, llm, memory, prompts, retrieval, storage, timing, web
 from .llm import ask, ask_structured
 from .models import RECENCY_DAYS, Plan, Review, Route, Selection, State
 
@@ -65,6 +64,12 @@ def _source_list(sources: list, chars: int = PAGE_CHARS) -> str:
         f"- {s.title} | {s.url} | {s.published_at or 'date unknown'}\n{s.content[:chars] or s.snippet}"
         for s in _evidence(sources)
     ) or "No sources. Write from general knowledge and add no links."
+
+
+def _asked(state: dict, instruction: str) -> str:
+    """The asked length as a line for a prompt, or nothing when no length was asked for."""
+    words = state.get("words")
+    return f"\n\n{instruction.format(words=words)}" if words else ""
 
 
 def route(state: State) -> dict:
@@ -141,15 +146,21 @@ def plan(state: State) -> dict:
         prompts.PLANNER,
         f"{memory.describe(state.get('history', []))}"
         f"Topic: {state['topic']}\nFormat: {state['format']}\nMode: {state['mode']}\n"
-        f"As of: {state['as_of']}\n\nSources:\n{_source_list(state.get('sources', []))}",
+        f"As of: {state['as_of']}\n\nSources:\n{_source_list(state.get('sources', []))}"
+        + _asked(state, f"The reader asked for about {{words}} words in total. Plan exactly "
+                        f"{length.sections_for(state.get('words') or 0)} section(s) with short bullets. This "
+                        "replaces the section counts and word targets given before."),
     )
     if not outline.sections:
         raise RuntimeError("The planner returned no sections. Please try again.")
-    if len(outline.sections) > config.MAX_SECTIONS:  # keep the ending, which is usually the conclusion
-        outline.sections = outline.sections[:config.MAX_SECTIONS - 1] + outline.sections[-1:]
+    words = state.get("words")
+    limit = length.sections_for(words) if words else config.MAX_SECTIONS
+    if len(outline.sections) > limit:  # keep the ending, which is usually the conclusion
+        outline.sections = (outline.sections[:limit - 1] + outline.sections[-1:]) if limit > 1 else outline.sections[:1]
     for number, section in enumerate(outline.sections, 1):
         section.id = number  # keep ids unique and ordered
-        section.target_words = min(section.target_words, config.MAX_SECTION_WORDS)
+        share = words // len(outline.sections) if words else section.target_words
+        section.target_words = min(share, config.MAX_SECTION_WORDS)
     return {"plan": outline}
 
 
@@ -169,7 +180,9 @@ def write(payload: dict) -> dict:
         f"Section title: {section.title}\nGoal: {section.goal}\nTarget words: {section.target_words}\n"
         f"Citations required: {section.requires_citations}\nCode required: {section.requires_code}\n"
         "Bullets:\n- " + "\n- ".join(section.bullets)
-        + f"\n\nSources:\n{_source_list(chosen, EVIDENCE_CHARS)}",
+        + f"\n\nSources:\n{_source_list(chosen, EVIDENCE_CHARS)}"
+        + _asked(payload, f"Hard limit: the reader asked for a short piece. Write at most {section.target_words} "
+                          "words under the heading. Keeping to the limit matters more than covering every bullet."),
     )
     return {"sections": [(section.id, text)], "evidence": [(s.url, s.content) for s in chosen if s.content]}
 
@@ -184,28 +197,38 @@ def review(state: State) -> dict:
     result = ask_structured(
         Review, prompts.CRITIC,
         f"Draft:\n{state['draft']}\n\nSources:\n{_source_list(_checked(state), EVIDENCE_CHARS)}"
+        + _asked(state, f"The reader asked for about {{words}} words and the draft has "
+                        f"{length.body_words(state['draft'])}. Judge depth against that length and never ask for "
+                        "more material than fits in it.")
     )
     result.score = max(0, min(10, result.score))
     update: dict = {"review": result, "scores": [result.score]}
     best = state.get("best_review")
-    if best is None or result.score >= best.score:  # a worse revision never replaces a better draft
-        update.update(best_draft=state["draft"], best_review=result)
+    fits, best_fits = not length.too_long(state["draft"], state.get("words")), state.get("best_fits", True)
+    # a worse revision never replaces a better draft; keeping to the asked length comes before the score
+    if best is None or (fits, result.score) >= (best_fits, best.score):
+        update.update(best_draft=state["draft"], best_review=result, best_fits=fits)
+        best, best_fits = result, fits
+    update["needs_work"] = best.score < state.get("target_score", 0) or not best_fits
     return update
 
 
 def after_review(state: State) -> str:
-    needs_work = state["best_review"].score < state["target_score"]
     allowed = min(state["max_revisions"], config.MAX_REVISIONS)
-    return "revise" if needs_work and state["revisions"] < allowed else "finish"
+    return "revise" if state["needs_work"] and state["revisions"] < allowed else "finish"
 
 
 def revise(state: State) -> dict:
     feedback = "\n".join(f"- {item}" for item in state["best_review"].improvements)
+    if not state.get("best_fits", True):
+        feedback = (f"- The draft is {length.body_words(state['best_draft'])} words. Cut it to about "
+                    f"{state['words']} words. This comes before all other feedback.\n{feedback}")
     llm.part.set("revision")
     draft = ask(
         prompts.REVISER,
         f"Draft:\n{state['best_draft']}\n\nFeedback:\n{feedback}\n\n"
-        f"Sources:\n{_source_list(_checked(state), EVIDENCE_CHARS)}",
+        f"Sources:\n{_source_list(_checked(state), EVIDENCE_CHARS)}"
+        + _asked(state, "Keep the whole document to about {words} words."),
     )
     return {
         "draft": formatting.clean(citations.strip_unknown(draft, state.get("sources", []))),

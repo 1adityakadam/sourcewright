@@ -7,7 +7,7 @@ from typing import Iterator, Optional, Tuple
 
 from langgraph.graph import END, START, StateGraph
 
-from . import config, nodes
+from . import config, length, nodes
 from .models import State
 
 STAGES = [
@@ -74,6 +74,9 @@ def request(
         "max_revisions": max(0, min(max_revisions, config.MAX_REVISIONS)),
         "always_research": always_research,
     }
+    words = length.requested(topic)
+    if words:
+        inputs["words"] = words
     if history:
         inputs["history"] = history
     return inputs

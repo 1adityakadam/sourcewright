@@ -133,7 +133,7 @@ def overview(result: dict) -> str:
     used = _cited_urls(result)
     sections = section_words(result["final"])
     counts = [words for _, words in sections]
-    total = len(result["final"].split())
+    total = sum(counts) or len(result["final"].split())
     longest = max(sections, key=lambda item: item[1])[0] if sections else ""
     mode = MODES.get(result.get("mode"), "Unknown")
     revisions = max(len(scores) - 1, 0)
