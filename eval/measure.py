@@ -27,12 +27,14 @@ import tavily  # noqa: E402
 from langchain_core.messages import AIMessage  # noqa: E402
 from langchain_core.runnables import Runnable, RunnableLambda  # noqa: E402
 
-from sourcewright import graph, llm, prompts, storage, web  # noqa: E402
+from sourcewright import graph, llm, prompts, retrieval, storage, web  # noqa: E402
 from sourcewright.models import Plan, Review, Route, Section, Selection  # noqa: E402
 
 MODEL_SECONDS, WEB_SECONDS = 1.0, 0.5
 STAGE_OF = {prompts.ROUTER: "route", prompts.READER: "read", prompts.PLANNER: "plan", prompts.WRITER: "write",
             prompts.CRITIC: "review", prompts.REVISER: "revise"}
+os.environ["RERANK_MODEL"] = "off"
+retrieval.embed = lambda texts: [[1.0, float(len(t) % 7)] for t in texts]  # no network
 TOPIC = "How vector databases work"
 SUBJECTS = ["embeddings", "indexing", "similarity search", "filtering", "sharding", "quantization"]
 

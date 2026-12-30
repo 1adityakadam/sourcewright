@@ -1,6 +1,7 @@
 """Thin wrappers around the chat model so every agent calls it the same way."""
 from __future__ import annotations
 
+from contextvars import ContextVar
 from functools import lru_cache
 from typing import Type, TypeVar
 
@@ -14,12 +15,14 @@ from .models import Route, Selection
 
 T = TypeVar("T", bound=BaseModel)
 _FAST_JOBS = (Route, Selection)
+part: ContextVar = ContextVar("part", default=None)  # which piece of the document is being written
 
 
 @lru_cache(maxsize=4)
 def _model(name: str) -> ChatOpenAI:
     # Without a timeout a stalled request can hold a run, and one of the few run slots, for many minutes.
-    return ChatOpenAI(model=name, timeout=config.model_timeout(), max_retries=config.model_retries())
+    return ChatOpenAI(model=name, timeout=config.model_timeout(), max_retries=config.model_retries(),
+                      stream_usage=True)  # token counts are still reported when the text is streamed
 
 
 def _messages(system: str, user: str) -> list:
@@ -28,7 +31,7 @@ def _messages(system: str, user: str) -> list:
 
 def ask(system: str, user: str) -> str:
     chain = _model(config.text_model()) | StrOutputParser()
-    return chain.invoke(_messages(system, user)).strip()
+    return chain.invoke(_messages(system, user), config={"metadata": {"part": part.get()}}).strip()
 
 
 def ask_structured(schema: Type[T], system: str, user: str) -> T:

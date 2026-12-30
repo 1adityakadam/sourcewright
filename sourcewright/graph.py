@@ -57,6 +57,7 @@ def request(
     max_revisions: int = 1,
     always_research: bool = True,
     owner: str = "",
+    history: Optional[list] = None,
 ) -> State:
     """Check and bound a request. The web app and the command line both come through here."""
     topic = topic.strip()
@@ -64,7 +65,7 @@ def request(
         raise ValueError("Please enter a topic.")
     if len(topic) > config.MAX_TOPIC_CHARS:
         raise ValueError(f"The topic is too long. Use {config.MAX_TOPIC_CHARS} characters or fewer.")
-    return {
+    inputs: State = {
         "topic": topic,
         "owner": owner,
         "format": format,
@@ -73,10 +74,31 @@ def request(
         "max_revisions": max(0, min(max_revisions, config.MAX_REVISIONS)),
         "always_research": always_research,
     }
+    if history:
+        inputs["history"] = history
+    return inputs
+
+
+# The run's name and tags in LangSmith. Tracing itself is switched on with LANGSMITH_TRACING and a key.
+RUN_CONFIG = {"run_name": "sourcewright", "tags": ["sourcewright"]}
 
 
 def stream(inputs: State) -> Iterator[Tuple[str, dict]]:
     """Run once, yielding (stage, update) as each agent finishes."""
-    for chunk in build().stream(inputs, stream_mode="updates"):
+    for chunk in build().stream(inputs, RUN_CONFIG, stream_mode="updates"):
         for stage, update in chunk.items():
             yield stage, update or {}
+
+
+def stream_events(inputs: State) -> Iterator[Tuple[str, str, dict]]:
+    """Run once, yielding ("stage", stage, update) and, while text is being written,
+    ("token", stage, {"part": section id or "revision", "text": ...})."""
+    for mode, chunk in build().stream(inputs, RUN_CONFIG, stream_mode=["updates", "messages"]):
+        if mode == "updates":
+            for stage, update in chunk.items():
+                yield "stage", stage, update or {}
+            continue
+        message, meta = chunk
+        stage = meta.get("langgraph_node")
+        if stage in ("write", "revise") and isinstance(message.content, str) and message.content:
+            yield "token", stage, {"part": meta.get("part"), "text": message.content}

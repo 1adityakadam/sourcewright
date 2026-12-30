@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -23,7 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from eval import score  # noqa: E402
-from sourcewright import citations, llm, nodes  # noqa: E402
+from sourcewright import citations, config, llm, nodes  # noqa: E402
 from sourcewright.models import Section, Source  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -103,44 +104,100 @@ def run_fixtures(path: Path = HERE / "fixtures.json") -> dict:
 
 
 # ---------------------------------------------------------------- live
-def run_live(path: Path = HERE / "topics.json", limit: int | None = None) -> dict:
-    """Runs the real pipeline. Labels are only domains we would expect, so read the saved claims too."""
+# Dollars per million tokens (input, output), from developers.openai.com/api/docs/pricing on 30 December 2026.
+PRICES = {"gpt-5.6-luna": (0.20, 1.20), "gpt-6-luna": (0.10, 0.50)}
+
+
+def cost(usage: dict) -> float | None:
+    """Dollars for the model calls of one run. None if a model's price is not listed above."""
+    total = 0.0
+    for name, used in usage.items():
+        price = next((v for k, v in PRICES.items() if name.startswith(k)), None)
+        if price is None:
+            return None
+        total += (used["input_tokens"] * price[0] + used["output_tokens"] * price[1]) / 1_000_000
+    return round(total, 5)
+
+
+def support(markdown: str, texts: dict) -> list:
+    """Each cited sentence, and whether the judge finds it on the page it cites."""
+    checked = []
+    for sentence, url in score.claims(markdown):
+        text = texts.get(url.rstrip("/"), "")
+        checked.append({"sentence": sentence, "url": url, "judge": judge(sentence, text),
+                        "word_check": score.words_support(sentence, text), "human": None})
+    return checked
+
+
+def one_report(item: dict) -> dict:
+    """One real run, timed, with the first draft kept so review can be compared with no review."""
+    from langchain_core.callbacks import get_usage_metadata_callback
+
     from sourcewright import graph
 
+    sources, first, final, first_token, revisions = [], "", "", None, 0
+    with get_usage_metadata_callback() as usage:
+        start = time.perf_counter()
+        for kind, stage, update in graph.stream_events(graph.request(item["topic"],
+                                                                     format=item.get("format", "article"))):
+            if kind == "token":
+                first_token = first_token or time.perf_counter() - start
+                continue
+            if stage in ("search", "read"):
+                sources = update.get("sources", sources)
+            if stage == "assemble":
+                first = update["draft"]
+            if stage == "revise":
+                revisions += 1
+            if stage == "finish":
+                final = update["final"]
+        seconds = time.perf_counter() - start
+        spent = cost(usage.usage_metadata)  # read before the judge adds its own calls
+
+    texts = {s.url.rstrip("/"): s.content or s.snippet for s in sources}
+    before, after = support(first, texts), support(final, texts)
+    read = [s.url for s in sources if s.content]
+    good = item["good_domains"]
+    return {
+        "topic": item["topic"],
+        "seconds": round(seconds, 1),
+        "seconds_to_first_token": round(first_token, 1) if first_token else None,
+        "model_cost": spent,
+        "revisions": revisions,
+        "source_choice": {
+            "found": len(sources), "read": len(read),
+            "read_from_expected_domains": score.mean([float(score.from_domain(u, good)) for u in read]),
+            "expected_domains_found": score.mean(
+                [float(any(score.from_domain(s.url, [d]) for s in sources)) for d in good]),
+        },
+        "grounding": {"claims": len(after),
+                      "supported_before_review": score.mean([float(c["judge"]) for c in before]),
+                      "supported_by_judge": score.mean([float(c["judge"]) for c in after]),
+                      "supported_by_word_check": score.mean([float(c["word_check"]) for c in after]),
+                      "checked": after},
+        "read_urls": read,
+    }
+
+
+def run_live(path: Path = HERE / "topics.json", limit: int | None = None) -> dict:
+    """Runs the real pipeline. Labels are only domains we would expect, so read the saved claims too."""
     topics = json.loads(path.read_text(encoding="utf-8"))[:limit]
-    results = []
     with tempfile.TemporaryDirectory() as folder:
         os.environ["OUTPUT_DIR"] = folder  # keep evaluation runs out of saved history
-        for item in topics:
-            sources, final = [], ""
-            for stage, update in graph.stream(graph.request(item["topic"], format=item.get("format", "article"))):
-                if stage in ("search", "read"):
-                    sources = update.get("sources", sources)
-                if stage == "finish":
-                    final = update["final"]
-            texts = {s.url.rstrip("/"): s.content or s.snippet for s in sources}
-            read = [s.url for s in sources if s.content]
-            good = item["good_domains"]
-            checked = []
-            for sentence, url in score.claims(final):
-                text = texts.get(url.rstrip("/"), "")
-                checked.append({"sentence": sentence, "url": url, "judge": judge(sentence, text),
-                                "word_check": score.words_support(sentence, text), "human": None})
-            results.append({
-                "topic": item["topic"],
-                "source_choice": {
-                    "found": len(sources), "read": len(read),
-                    "read_from_expected_domains": score.mean([float(score.from_domain(u, good)) for u in read]),
-                    "expected_domains_found": score.mean(
-                        [float(any(score.from_domain(s.url, [d]) for s in sources)) for d in good]),
-                },
-                "grounding": {"claims": len(checked),
-                              "supported_by_judge": score.mean([float(c["judge"]) for c in checked]),
-                              "supported_by_word_check": score.mean([float(c["word_check"]) for c in checked]),
-                              "checked": checked},
-                "read_urls": read,
-            })
-    return {"mode": "live", "topics": results}
+        results = [one_report(item) for item in topics]
+    grounding = [r["grounding"] for r in results]
+    return {"mode": "live",
+            "models": {"main": config.text_model(), "router_and_reader": config.fast_model()},
+            "summary": {
+                "reports": len(results),
+                "supported_before_review": score.mean([g["supported_before_review"] for g in grounding]),
+                "supported_after_review": score.mean([g["supported_by_judge"] for g in grounding]),
+                "mean_seconds": score.mean([r["seconds"] for r in results]),
+                "mean_seconds_to_first_token": score.mean([r["seconds_to_first_token"] for r in results]),
+                "mean_model_cost": (None if any(r["model_cost"] is None for r in results)
+                                    else round(sum(r["model_cost"] for r in results) / len(results), 5)),
+            },
+            "topics": results}
 
 
 def main() -> None:

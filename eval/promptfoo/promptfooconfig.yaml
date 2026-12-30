@@ -1,0 +1,9 @@
+# Checks the critic and the citation judge against labelled cases. Needs OPENAI_API_KEY and costs a little.
+#   npx promptfoo@latest eval -c eval/promptfoo/promptfooconfig.yaml -o eval/results/promptfoo.json
+description: Sourcewright critic and citation judge
+prompts:
+  - "{{kind}}"
+providers:
+  - id: file://provider.py
+    label: sourcewright
+tests: file://tests.py:generate_tests

@@ -6,14 +6,16 @@ from concurrent.futures import ThreadPoolExecutor
 
 from langgraph.types import Send
 
-from . import citations, config, formatting, prompts, storage, timing, web
+from . import citations, config, formatting, llm, memory, prompts, retrieval, storage, timing, web
 from .llm import ask, ask_structured
 from .models import RECENCY_DAYS, Plan, Review, Route, Selection, State
 
 MAX_READ = 4
 MAX_SOURCES = 20
 WRITER_SNIPPETS = 6  # search extracts a writer gets, on top of the pages that were read
-_COMMON = {"the", "and", "for", "with", "how", "what", "why", "are", "its", "that", "this", "from", "can", "when"}
+PAGE_CHARS = 2500        # of a page that the planner sees, and a writer when the page is short
+EVIDENCE_CHARS = 4000    # of a long page that the Critic and Reviser see: the passages the writers used
+PASSAGES_PER_PAGE = 3
 
 
 def _evidence(sources: list) -> list:
@@ -21,34 +23,55 @@ def _evidence(sources: list) -> list:
     return sorted(sources, key=lambda s: not s.content)[:MAX_SOURCES]
 
 
-def _terms(text: str) -> set:
-    return set(re.findall(r"[a-z0-9]{3,}", text.lower())) - _COMMON
-
-
-def writer_sources(sources: list, section) -> list:
+def writer_sources(sources: list, section, index=None) -> list:
     """What one writer needs: every page that was read, plus the search extracts closest to its section.
 
-    It picks from the same sources the Critic sees, so a writer can never cite something the Critic cannot check.
+    Hybrid search with reranking decides what is closest. A page too long to send whole is cut down to its
+    best passages. It picks from the same sources the Critic sees, so a writer can never cite something the
+    Critic cannot check.
     """
     evidence = _evidence(sources)
-    read = [s for s in evidence if s.content]
-    wanted = _terms(" ".join([section.title, section.goal, *section.bullets]))
+    index = index or retrieval.Index(evidence)
+    query = " ".join([section.title, section.goal, *section.bullets])
+    order, best = {}, {}
+    for passage in index.search(query, limit=retrieval.CANDIDATES):
+        order.setdefault(passage.url, len(order))
+        best.setdefault(passage.url, []).append(passage.text)
+
+    read = [_cut_to(s, best.get(s.url, [])[:PASSAGES_PER_PAGE]) for s in evidence if s.content]
     extracts = sorted((s for s in evidence if not s.content),  # a stable sort: ties keep search order
-                      key=lambda s: -len(wanted & _terms(f"{s.title} {s.snippet}")))
+                      key=lambda s: order.get(s.url, len(order)))
     return read + extracts[:WRITER_SNIPPETS if read else 2 * WRITER_SNIPPETS]
 
 
-def _source_list(sources: list) -> str:
+def _cut_to(source, found: list):
+    """The source with only these passages, if the whole page would not fit."""
+    if len(source.content) <= PAGE_CHARS or not found:
+        return source
+    return source.model_copy(update={"content": "\n[more]\n".join(found)})
+
+
+def _checked(state: dict) -> list:
+    """The sources as the Critic and Reviser see them: long pages show what the writers were given."""
+    seen: dict = {}
+    for url, text in state.get("evidence", []):
+        seen.setdefault(url, {})[text] = None  # a dict keeps the order and drops repeats
+    return [_cut_to(s, list(seen.get(s.url, {}))) for s in state.get("sources", [])]
+
+
+def _source_list(sources: list, chars: int = PAGE_CHARS) -> str:
     """Compact view of the evidence, with more text for pages that were read."""
     return "\n\n".join(
-        f"- {s.title} | {s.url} | {s.published_at or 'date unknown'}\n{s.content[:2500] or s.snippet}"
+        f"- {s.title} | {s.url} | {s.published_at or 'date unknown'}\n{s.content[:chars] or s.snippet}"
         for s in _evidence(sources)
     ) or "No sources. Write from general knowledge and add no links."
 
 
 def route(state: State) -> dict:
     decision = ask_structured(
-        Route, prompts.ROUTER, f"Topic: {state['topic']}\nFormat: {state['format']}\nAs of: {state['as_of']}"
+        Route, prompts.ROUTER,
+        f"{memory.describe(state.get('history', []))}"
+        f"Topic: {state['topic']}\nFormat: {state['format']}\nAs of: {state['as_of']}"
     )
     mode = decision.mode
     if mode == "closed_book" and (state["format"] == "report" or state.get("always_research")):
@@ -104,7 +127,8 @@ def read(state: State) -> dict:
     urls = urls or [s.url for s in sources[:MAX_READ]]
     with ThreadPoolExecutor(max_workers=MAX_READ) as pool:
         pages = dict(zip(urls, pool.map(web.read_page, urls)))
-    return {"sources": [s.model_copy(update={"content": pages.get(s.url, "")}) for s in sources]}
+    sources = [s.model_copy(update={"content": pages.get(s.url, "")}) for s in sources]
+    return {"sources": sources, "index": retrieval.Index(_evidence(sources))}
 
 
 def plan(state: State) -> dict:
@@ -115,6 +139,7 @@ def plan(state: State) -> dict:
     outline = ask_structured(
         Plan,
         prompts.PLANNER,
+        f"{memory.describe(state.get('history', []))}"
         f"Topic: {state['topic']}\nFormat: {state['format']}\nMode: {state['mode']}\n"
         f"As of: {state['as_of']}\n\nSources:\n{_source_list(state.get('sources', []))}",
     )
@@ -134,6 +159,9 @@ def fan_out(state: State) -> list:
 
 def write(payload: dict) -> dict:
     section, outline = payload["section"], payload["plan"]
+    sources = payload.get("sources", [])
+    chosen = writer_sources(sources, section, payload.get("index")) if sources else []
+    llm.part.set(section.id)  # tells a token stream which section the words belong to
     text = ask(
         prompts.WRITER,
         f"Document title: {outline.title}\nAudience: {outline.audience}\nTone: {outline.tone}\n"
@@ -141,9 +169,9 @@ def write(payload: dict) -> dict:
         f"Section title: {section.title}\nGoal: {section.goal}\nTarget words: {section.target_words}\n"
         f"Citations required: {section.requires_citations}\nCode required: {section.requires_code}\n"
         "Bullets:\n- " + "\n- ".join(section.bullets)
-        + f"\n\nSources:\n{_source_list(writer_sources(payload.get('sources', []), section))}",
+        + f"\n\nSources:\n{_source_list(chosen, EVIDENCE_CHARS)}",
     )
-    return {"sections": [(section.id, text)]}
+    return {"sections": [(section.id, text)], "evidence": [(s.url, s.content) for s in chosen if s.content]}
 
 
 def assemble(state: State) -> dict:
@@ -154,7 +182,8 @@ def assemble(state: State) -> dict:
 
 def review(state: State) -> dict:
     result = ask_structured(
-        Review, prompts.CRITIC, f"Draft:\n{state['draft']}\n\nSources:\n{_source_list(state.get('sources', []))}"
+        Review, prompts.CRITIC,
+        f"Draft:\n{state['draft']}\n\nSources:\n{_source_list(_checked(state), EVIDENCE_CHARS)}"
     )
     result.score = max(0, min(10, result.score))
     update: dict = {"review": result, "scores": [result.score]}
@@ -172,9 +201,11 @@ def after_review(state: State) -> str:
 
 def revise(state: State) -> dict:
     feedback = "\n".join(f"- {item}" for item in state["best_review"].improvements)
+    llm.part.set("revision")
     draft = ask(
         prompts.REVISER,
-        f"Draft:\n{state['best_draft']}\n\nFeedback:\n{feedback}\n\nSources:\n{_source_list(state.get('sources', []))}",
+        f"Draft:\n{state['best_draft']}\n\nFeedback:\n{feedback}\n\n"
+        f"Sources:\n{_source_list(_checked(state), EVIDENCE_CHARS)}",
     )
     return {
         "draft": formatting.clean(citations.strip_unknown(draft, state.get("sources", []))),
@@ -186,6 +217,8 @@ def finish(state: State) -> dict:
     """Add the source list, then save the run."""
     markdown = state["best_draft"].rstrip() + "\n"
     sources = state.get("sources", [])
+    if state.get("index") is not None:
+        state["index"].drop()  # the passages were only needed while writing
     if citations.research_failed(state["mode"], sources):
         markdown = citations.add_notice(markdown)
     run_dir = storage.new_run_dir(state["plan"].title, state.get("owner", ""))

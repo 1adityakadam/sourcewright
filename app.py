@@ -21,8 +21,7 @@ except Exception:
 from sourcewright import citations, config, formatting, limits, storage, visitor  # light; AI libraries load later
 from ui import dashboard, graph_view, theme
 
-# Runs per address per hour and per day, and per day for the whole site. LIMIT_* settings override them.
-RUN_LIMITS = limits.Limits(burst=3, burst_seconds=3600, daily=8, site_daily=40)
+RUN_LIMITS = limits.RUN_LIMITS
 
 
 @st.cache_resource(ttl=3600, show_spinner=False)

@@ -245,7 +245,7 @@ def test_only_router_and_reader_use_the_faster_model(monkeypatch):
     monkeypatch.setattr(llm, "_model", Model)
     for schema in (Route, Selection, Plan, Review):
         llm.ask_structured(schema, "s", "u")
-    assert used == [config.text_model()] * 4  # unchanged unless a faster model is named
+    assert used == ["gpt-6-luna", "gpt-6-luna", config.text_model(), config.text_model()]
     used.clear()
     monkeypatch.setenv("OPENAI_FAST_MODEL", "small")
     for schema in (Route, Selection, Plan, Review):

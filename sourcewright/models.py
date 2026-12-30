@@ -61,15 +61,18 @@ class State(TypedDict, total=False):
     as_of: str
     always_research: bool
     owner: str  # which visitor's history the run is saved in; empty for the command line
+    history: List[dict]  # earlier requests of the same API session
     target_score: int
     max_revisions: int
     # research
     mode: Mode
     queries: List[str]
     sources: List[Source]
+    index: object  # retrieval.Index over the sources
     # writing
     plan: Plan
     sections: Annotated[List[tuple], operator.add]  # (section_id, markdown)
+    evidence: Annotated[List[tuple], operator.add]  # (url, text) each writer was given
     draft: str
     # review
     review: Review

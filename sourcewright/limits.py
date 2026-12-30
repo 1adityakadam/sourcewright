@@ -37,6 +37,10 @@ class Limits:
                       read("LIMIT_DAILY", self.daily), read("LIMIT_SITE_DAILY", self.site_daily))
 
 
+# Runs per address per hour and per day, and per day for the whole site. LIMIT_* settings override them.
+RUN_LIMITS = Limits(burst=3, burst_seconds=3600, daily=8, site_daily=40)
+
+
 # ---------------------------------------------------------------- who is asking
 def pick_ip(headers, fallback=None):
     """The visitor's address. Behind a proxy the socket address is the proxy, so headers come first.

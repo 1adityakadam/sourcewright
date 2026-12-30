@@ -27,8 +27,21 @@ def text_model() -> str:
 
 
 def fast_model() -> str:
-    """Model for the two small jobs (router and reader). The main model unless one is named."""
-    return os.getenv("OPENAI_FAST_MODEL") or text_model()
+    """Cheaper model for the two small jobs (router and reader). Writing and review stay on the main model."""
+    return os.getenv("OPENAI_FAST_MODEL") or "gpt-6-luna"
+
+
+def embedding_model() -> str:
+    return os.getenv("OPENAI_EMBEDDING_MODEL") or "text-embedding-3-small"
+
+
+def rerank_model() -> str:
+    """A small cross-encoder that runs on this machine. "off" skips reranking."""
+    return os.getenv("RERANK_MODEL") or "ms-marco-TinyBERT-L-2-v2"
+
+
+def rerank_cache() -> str:
+    return os.getenv("RERANK_CACHE") or ".models"
 
 
 def model_timeout() -> float:

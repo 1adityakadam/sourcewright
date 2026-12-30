@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.models
+outputs
+.DS_Store
+*.log
+*.pdf
+.streamlit/secrets.toml
+HANDOVER.md
