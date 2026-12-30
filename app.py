@@ -123,7 +123,7 @@ def stop_with(kind: str, message: str) -> None:
 
 def run_pipeline(canvas, owner: str, request: tuple) -> None:
     """Run the graph once: the words as they are written on the left, the pipeline picture on the right."""
-    progress = graph_view.Progress()
+    progress = graph_view.Progress(request[0].strip(), request[1])
     progress.start()
     draft = live_draft.Draft()
     draft_side, graph_side = canvas.container(key="running").columns([2, 3], gap="medium")

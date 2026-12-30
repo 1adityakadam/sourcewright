@@ -1,46 +1,40 @@
 """The pipeline drawn as a flow diagram that fills in while a run is going."""
 from __future__ import annotations
 
-import html
-import math
-
 from sourcewright import timing
+from ui.theme import esc
 
-INK, MUTED, LINE = "#1a1613", "#7a7168", "#d6cfc6"
-RED, GREEN, ORANGE = "#d64545", "#2f9e6b", "#ff6b35"
-# one colour per kind of step
-PLAN, RESEARCH, WRITE, FIX, SHIP, ENDS = "#5b5bd6", "#2f7fd6", "#f08c2e", RED, GREEN, INK
+INK, MUTED, BLUE, RED = "#17191e", "#667085", "#2563eb", "#c93a3a"
+BORDER, LINE, TAKEN = "#d9dde5", "#c3c9d4", "#667085"
+WIDTH, HEIGHT = 190, 104  # every card is the same size
 
-# key: (centre x, centre y, width, height, accent, title, short description)
+# key: (centre x, centre y, title, short description)
 NODES = {
-    "start": (70, 130, 100, 48, ENDS, "Start", ""),
-    "route": (250, 130, 160, 80, PLAN, "Router", "picks research depth"),
-    "search": (470, 130, 160, 80, RESEARCH, "Searcher", "searches the web"),
-    "read": (690, 130, 160, 80, RESEARCH, "Reader", "reads the best pages"),
-    "plan": (960, 130, 190, 80, PLAN, "Planner", "outlines the sections"),
-    "write": (960, 320, 190, 80, WRITE, "Writers x N", "one per section"),
-    "assemble": (720, 320, 170, 80, WRITE, "Assembler", "merges, checks links"),
-    "review": (480, 320, 170, 80, PLAN, "Critic", "scores the draft"),
-    "finish": (260, 320, 160, 80, SHIP, "Publisher", "adds sources, saves"),
-    "end": (70, 320, 100, 48, ENDS, "End", ""),
-    "revise": (480, 490, 170, 80, FIX, "Reviser", "rewrites the draft"),
+    "route": (105, 170, "Router", "picks research depth"),
+    "search": (352, 90, "Searcher", "searches the web"),
+    "read": (600, 90, "Reader", "reads the best pages"),
+    "plan": (847, 170, "Planner", "outlines the sections"),
+    "write": (1095, 170, "Writers", "one per section"),
+    "assemble": (1095, 380, "Assembler", "merges, checks links"),
+    "review": (847, 380, "Critic", "scores the draft"),
+    "revise": (600, 480, "Reviser", "rewrites below target"),
+    "finish": (352, 380, "Publisher", "adds sources, saves"),
+    "store": (105, 380, "Saved run", "outputs/"),
 }
 
-# (from, to): (path, arrow tip x, tip y, arrow direction in degrees, label, label x, label y)
+# (from, to): the curve between the two cards
 EDGES = {
-    ("start", "route"): ("M120 130 L168 130", 170, 130, 0, "", 0, 0),
-    ("route", "search"): ("M332 130 L386 130", 388, 130, 0, "", 0, 0),
-    ("search", "read"): ("M552 130 L606 130", 608, 130, 0, "", 0, 0),
-    ("read", "plan"): ("M772 130 L861 130", 863, 130, 0, "", 0, 0),
-    ("route", "plan"): ("M262 90 C 330 16, 860 16, 940 86", 942, 88, 45, "skip research", 600, 30),
-    ("plan", "write"): ("M960 170 L960 278", 960, 280, 90, "fan_out: one per section", 1074, 228),
-    ("write", "assemble"): ("M865 320 L807 320", 805, 320, 180, "", 0, 0),
-    ("assemble", "review"): ("M633 320 L569 320", 567, 320, 180, "", 0, 0),
-    ("review", "finish"): ("M393 320 L344 320", 342, 320, 180, "passes", 368, 304),
-    ("review", "revise"): ("M440 360 C 412 385, 412 425, 440 448", 443, 450, 40, "below target", 372, 410),
-    ("revise", "review"): ("M520 450 C 548 425, 548 385, 521 362", 518, 360, 220, "score again", 586, 410),
-    ("finish", "end"): ("M180 320 L122 320", 120, 320, 180, "", 0, 0),
-    ("finish", "store"): ("M260 360 L260 449", 260, 451, 90, "save", 292, 402),
+    ("route", "search"): "M200 170 C232 170 225 90 257 90",
+    ("search", "read"): "M447 90 L505 90",
+    ("read", "plan"): "M695 90 C727 90 720 170 752 170",
+    ("route", "plan"): "M200 170 C235 170 245 208 290 208 L665 208 C710 208 715 170 752 170",  # skips research
+    ("plan", "write"): "M942 170 L1000 170",
+    ("write", "assemble"): "M1095 222 L1095 328",
+    ("assemble", "review"): "M1000 380 L942 380",
+    ("review", "finish"): "M752 380 L447 380",
+    ("review", "revise"): "M752 380 C712 380 735 466 695 466",
+    ("revise", "review"): "M695 498 C775 498 847 490 847 432",
+    ("finish", "store"): "M257 380 L200 380",
 }
 
 RUNNING_NOTES = {
@@ -60,9 +54,10 @@ IDLE_NOTE = "Enter a topic and press Generate. The graph fills in as each agent 
 class Progress:
     """Which step is waiting, running, done or skipped. No drawing happens here."""
 
-    def __init__(self) -> None:
+    def __init__(self, title: str = "", kind: str = "") -> None:
+        self.title = title  # the topic while running, the document title afterwards
+        self.kind = kind    # article or report
         self.status = {key: "waiting" for key in NODES}
-        self.status["store"] = "waiting"
         self.sections = 0
         self.written = 0
         self.scores: list = []
@@ -72,7 +67,6 @@ class Progress:
         self.note = IDLE_NOTE
 
     def start(self) -> None:
-        self.status["start"] = "done"
         self._run("route")
 
     def _run(self, key: str) -> None:
@@ -111,7 +105,7 @@ class Progress:
             self.revisions = update.get("revisions", self.revisions + 1)
             self._run("review")
         elif key == "finish":
-            self.status["store"] = self.status["end"] = "done"
+            self.status["store"] = "done"
             self.note = "Finished. The document is saved."
         else:
             self._run({"search": "read", "read": "plan", "assemble": "review"}[key])
@@ -125,7 +119,7 @@ class Progress:
     @classmethod
     def from_result(cls, result: dict) -> "Progress":
         """Rebuild the path a saved run took."""
-        progress = cls()
+        progress = cls(result.get("title") or "Saved run", result.get("format") or "")
         progress.status = {key: "done" for key in progress.status}
         if result.get("mode") == "closed_book":
             progress.status["search"] = progress.status["read"] = "skipped"
@@ -135,81 +129,62 @@ class Progress:
             progress.status["revise"] = "skipped"
         progress.sections = progress.written = len((result.get("plan") or {}).get("sections", []))
         progress.seconds = result.get("timings") or {}
-        progress.note = "State in, state out. The solid lines show the path this run took."
+        progress.note = "State in, state out. The darker lines show the path this run took."
         if progress.seconds:
             total = timing.label(sum(progress.seconds.values()))
-            progress.note = f"This run took {total}. The solid lines show the path it took."
+            progress.note = f"This run took {total}. The darker lines show the path it took."
         return progress
 
 
 def _text(x: float, y: float, value: str, size: float = 15, fill: str = INK, weight: int = 400,
           extra: str = "") -> str:
-    return (f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" fill="{fill}" text-anchor="middle" '
-            f"{extra}>{html.escape(value)}</text>")
+    return f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" fill="{fill}" {extra}>{esc(value)}</text>'
 
 
-def _rect(x: float, y: float, w: float, h: float, fill: str = "#fff", stroke: str = LINE, width: float = 1.5,
-          radius: float = 12, extra: str = "") -> str:
-    return (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{radius}" fill="{fill}" stroke="{stroke}" '
-            f'stroke-width="{width}" {extra}/>')
-
-
-def _accent(x: float, y: float, h: float, colour: str) -> str:
-    """The coloured stripe down the left of a box."""
-    return (f'<path d="M{x + 12} {y} H{x + 6} V{y + h} H{x + 12} A12 12 0 0 1 {x} {y + h - 12} V{y + 12} '
-            f'A12 12 0 0 1 {x + 12} {y} Z" fill="{colour}"/>')
-
-
-def _caption(key: str, progress: Progress) -> str:
-    """The line under a node's name: live numbers where there are any."""
-    status = progress.status[key]
-    if status == "skipped":
-        return "skipped"
-    if status == "failed":
-        return "stopped here"
-    spent = timing.label(progress.seconds[key]) if key in progress.seconds and status == "done" else ""
+def _detail(key: str, progress: Progress) -> str:
+    """The line under a card's title: live numbers where there are any."""
     if key == "write" and progress.sections:
-        if spent:
-            return f"{progress.sections} sections in {spent}"
-        return f"{progress.written} of {progress.sections} sections drafted"
+        if progress.status[key] == "done":
+            return f"{progress.sections} section" + ("s" if progress.sections > 1 else "")
+        return f"{progress.written} of {progress.sections} drafted"
     if key == "review" and progress.scores:
-        scores = ", then ".join(f"{score}/10" for score in progress.scores[-2:])
-        return f"{scores} in {spent}" if spent else f"scored {scores}"
+        return ", then ".join(f"{score}/10" for score in progress.scores[-2:])
     if key == "revise" and progress.revisions:
-        rewrites = f"{progress.revisions} rewrite" + ("s" if progress.revisions > 1 else "")
-        return f"{rewrites} in {spent}" if spent else rewrites
-    return f"done in {spent}" if spent else NODES[key][6]
+        return f"{progress.revisions} rewrite" + ("s" if progress.revisions > 1 else "")
+    return NODES[key][3]
+
+
+def _state_line(key: str, x: float, y: float, progress: Progress) -> str:
+    """The last line of a card. A step that has not started has none."""
+    status, italic = progress.status[key], 'font-style="italic"'
+    if status == "running":
+        return _text(x, y, "In process", fill=BLUE, extra=italic)
+    if status == "failed":
+        return _text(x, y, "Stopped here", fill=RED, extra=italic)
+    if status == "skipped":
+        return _text(x, y, "Skipped", fill=MUTED, extra=italic)
+    if status != "done":
+        return ""
+    seconds = progress.seconds.get(key, 0)  # a step too quick to time shows no number, which also fits the card
+    spent = f" · {timing.label(seconds)}" if seconds >= 0.1 else ""
+    tick = (f'<path d="M{x} {y - 5} l3.5 3.5 l7 -8" fill="none" stroke="{MUTED}" stroke-width="1.8" '
+            f'stroke-linecap="round" stroke-linejoin="round"/>')
+    return tick + _text(x + 17, y, f"Complete{spent}", fill=MUTED, extra=italic)
 
 
 def _node(key: str, progress: Progress) -> str:
-    cx, cy, w, h, accent, title, _ = NODES[key]
+    cx, cy, title, _ = NODES[key]
     status = progress.status[key]
-    x, y = cx - w / 2, cy - h / 2
-    parts = [f'<g class="node {status}">']
-    if key in ("start", "end"):  # small dark pills at both ends
-        parts.append(_rect(x, y, w, h, INK, INK, radius=h / 2))
-        parts.append(_text(cx, cy + 6, title, 19, "#fff", 600))
-        parts.append("</g>")
-        return "".join(parts)
-    if key == "write":  # a stack of cards: several writers at once
-        parts += [_rect(x + offset, y + offset, w, h) for offset in (12, 6)]
-    if status == "running":
-        parts.append(_rect(x - 7, y - 7, w + 14, h + 14, "none", ORANGE, 3, 17, 'class="halo"'))
-    stroke = RED if status == "failed" else ORANGE if status == "running" else LINE
-    dash = 'stroke-dasharray="6 5"' if status == "skipped" else ""
-    parts.append(_rect(x, y, w, h, stroke=stroke, width=2 if status in ("running", "failed") else 1.5, extra=dash))
-    parts.append(_accent(x, y, h, RED if status == "failed" else accent))
-    caption = _caption(key, progress)
-    parts.append(_text(cx + 3, cy - 5 if caption else cy + 7, title, 23, INK, 600))
-    if caption:
-        parts.append(_text(cx + 3, cy + 20, caption, 15.5, MUTED))
-    if status == "done":
-        tx, ty = x + w - 2, y + 2
-        parts.append(f'<circle cx="{tx}" cy="{ty}" r="10" fill="{GREEN}" stroke="#fff" stroke-width="2"/>'
-                     f'<path d="M{tx - 4.5} {ty} l3 3.5 l6 -6.5" fill="none" stroke="#fff" stroke-width="2.2" '
-                     f'stroke-linecap="round" stroke-linejoin="round"/>')
-    parts.append("</g>")
-    return "".join(parts)
+    x, y = cx - WIDTH / 2, cy - HEIGHT / 2
+    fill, stroke, width = {"running": ("#eef5ff", BLUE, 2), "failed": ("#fff3f3", RED, 2)}.get(
+        status, ("#fff", BORDER, 1.2))
+    dash = ' stroke-dasharray="5 4"' if status == "skipped" else ""
+    return (f'<g class="node {status}">'
+            f'<rect x="{x}" y="{y}" width="{WIDTH}" height="{HEIGHT}" rx="5" fill="{fill}" stroke="{stroke}" '
+            f'stroke-width="{width}"{dash}/>'
+            f'{_text(x + 16, y + 31, title, 19, weight=600)}'
+            f'{_text(x + 16, y + 57, _detail(key, progress), fill=MUTED)}'
+            f'{_state_line(key, x + 16, y + 85, progress)}</g>')
 
 
 def _edge_state(source: str, target: str, progress: Progress) -> str:
@@ -233,53 +208,45 @@ def _edge_state(source: str, target: str, progress: Progress) -> str:
     return "idle"
 
 
-def _arrow(x: float, y: float, angle: float) -> str:
-    """A solid arrow head with its tip at (x, y)."""
-    wing = 11
-    left, right = math.radians(angle + 155), math.radians(angle - 155)
-    return (f"M{x + wing * math.cos(left):.1f} {y + wing * math.sin(left):.1f} L{x} {y} "
-            f"L{x + wing * math.cos(right):.1f} {y + wing * math.sin(right):.1f} Z")
-
-
 def _edge(source: str, target: str, progress: Progress) -> str:
-    path, x, y, angle, label, lx, ly = EDGES[(source, target)]
+    """A thin curve. Only a handoff that is happening now is dashed."""
     state = _edge_state(source, target, progress)
-    colour = ORANGE if state == "active" else GREEN if target == "store" else INK if state == "taken" else "#b8afa4"
-    conditional = source in ("route", "plan", "review")
-    dash = ' stroke-dasharray="7 6"' if state == "active" or conditional or target == "store" else ""
-    parts = [f'<g class="edge {state}">',
-             f'<path class="line" d="{path}" fill="none" stroke="{colour}" stroke-width="2"{dash}/>',
-             f'<path d="{_arrow(x, y, angle)}" fill="{colour}"/>']
-    if label:
-        parts.append(_text(lx, ly, label, 14, colour if state != "idle" else MUTED, 500, 'class="tag"'))
-    parts.append("</g>")
-    return "".join(parts)
+    colour = {"active": BLUE, "taken": TAKEN}.get(state, LINE)
+    dash = ' stroke-dasharray="6 5"' if state == "active" else ""
+    return (f'<g class="edge {state}"><path class="line" d="{EDGES[(source, target)]}" fill="none" '
+            f'stroke="{colour}" stroke-width="1.6"{dash}/></g>')
 
 
-def _store(progress: Progress) -> str:
-    """Where each run is saved."""
-    status = progress.status["store"]
-    x, y, w, h = 180, 450, 160, 80
-    return (f'<g class="node {status}">{_rect(x, y, w, h)}{_accent(x, y, h, SHIP)}'
-            f'{_text(263, 485, "Saved run", 23, INK, 600)}{_text(263, 510, "outputs/", 15.5, MUTED)}</g>')
-
-
-def _note(message: str) -> str:
-    """The status box, with the message wrapped onto at most two lines."""
-    words, lines = message.split(), [""]
-    for word in words:
-        if len(lines[-1]) + len(word) > 50 and lines[-1]:
-            lines.append("")
-        lines[-1] = f"{lines[-1]} {word}".strip()
-    top = 495 - (len(lines) - 1) * 12 + 6
-    text = "".join(_text(930, top + i * 24, line, 18, INK, 500) for i, line in enumerate(lines))
-    return (f'{_rect(660, 450, 516, 80, "#f7f4ef")}'
-            f'<circle cx="682" cy="490" r="6" fill="{ORANGE}"/>{text}')
+def _header(progress: Progress) -> str:
+    """Which run this is on the left, how far it has got on the right."""
+    states = progress.status
+    steps = [key for key in RUNNING_NOTES if states[key] != "skipped"]
+    done = sum(states[key] == "done" for key in steps)
+    if states["write"] == "running" and progress.sections:
+        done += progress.written / progress.sections
+    if "failed" in states.values():
+        chip, label = "Stopped", "Stopped"
+    elif states["finish"] == "done":
+        chip, label = "Complete", "Finished"
+    elif "running" in states.values():
+        chip, label = "Running", "Executing"
+    else:
+        chip, label = "Ready", "Not started"
+    facts = [progress.kind.title()] if progress.kind else []
+    if progress.seconds:
+        facts.append(timing.label(sum(progress.seconds.values())))
+    meta = f"<span>{esc(' · '.join(facts))}</span>" if facts else ""
+    kind = "failed" if chip == "Stopped" else chip.lower()
+    return (f'<div class="run-head"><div class="run-name"><span class="run-title">{esc(progress.title or "New run")}'
+            f'</span><span class="run-meta">{meta}<span class="run-chip {kind}">{chip}</span></span></div>'
+            f'<div class="run-progress"><span>{label}</span><span class="run-track">'
+            f'<span style="width:{done / len(steps):.0%}"></span></span></div></div>')
 
 
 def render(progress: Progress) -> str:
     edges = "".join(_edge(source, target, progress) for source, target in EDGES)
     nodes = "".join(_node(key, progress) for key in NODES)
-    return ('<div class="graph-card"><svg class="pipeline" viewBox="0 0 1200 550" role="img" '
-            f'aria-label="Pipeline graph. {html.escape(progress.note)}">'
-            f"{edges}{nodes}{_store(progress)}{_note(progress.note)}</svg></div>")
+    return (f'<div class="graph-card">{_header(progress)}<div class="graph-canvas">'
+            f'<svg class="pipeline" viewBox="0 20 1200 525" role="img" '
+            f'aria-label="Pipeline graph. {esc(progress.note)}">{edges}{nodes}</svg>'
+            f'<div class="graph-badge">{esc(progress.note)}</div></div></div>')
