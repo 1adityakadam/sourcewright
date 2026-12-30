@@ -1,5 +1,8 @@
 """The pipeline graph and the dashboard, checked without a browser."""
+import time
 import xml.etree.ElementTree as ET
+
+import pytest
 
 from ui import dashboard, graph_view, live_draft
 from sourcewright.models import Plan, Section, Source
@@ -54,21 +57,60 @@ def test_saved_run_is_drawn_without_the_reviser_when_it_passed_first_time():
     _svg(progress)
 
 
-def test_live_draft_keeps_parallel_writers_apart_and_hides_unknown_links():
+def test_live_draft_reads_in_order_and_hides_unknown_links():
     draft = live_draft.Draft()
-    assert draft.markdown() == ""
+    assert draft.readable() == "" and draft.reveal() is None
     draft.finished("read", {"sources": [Source(title="A", url="https://a.test/x")]})
     draft.finished("plan", _plan(2))
-    draft.token(1, "## S1\n\nsecond ")
-    draft.token(0, "## S0\n\n[real](https://a.test/x) [made up](https://b.test/y)")
-    draft.token(1, "section")
-    text = draft.markdown()
-    assert text.index("## S0") < text.index("## S1") and "second section" in text
+    draft.token(1, "## S1\n\nsecond section ")
+    assert draft.readable() == ""  # the second section waits for the first
+    draft.token(0, "## S0\n\n[real](https://a.test/x) [made up](https://b.test/y) and more")
+    assert draft.readable().endswith("made up and")  # the last word may still be arriving
+    draft.finished("write", {"sections": [(0, "## S0\n\n[real](https://a.test/x) [made up](https://b.test/y) done")]})
+    text = draft.readable()
+    assert text.index("## S0") < text.index("## S1") and text.endswith("second section")
     assert "https://a.test/x" in text and "b.test" not in text
-    draft.token("revision", "first rewrite")
-    draft.finished("revise", {"draft": "first rewrite, complete"})
-    draft.token("revision", "second rewrite")
-    assert draft.markdown() == "second rewrite"
+
+
+def test_live_draft_adds_one_word_at_a_time_and_keeps_links_whole():
+    draft = live_draft.Draft()
+    draft.finished("read", {"sources": [Source(title="A", url="https://a.test/x")]})
+    draft.finished("plan", _plan(1))
+    draft.token(0, "One ([two words](https://a.test/x)). Three [half a li")
+    shown = []
+    while (text := draft.reveal()) is not None:
+        shown.append(text)
+    assert shown == ["One", "One ([two words](https://a.test/x)).", "One ([two words](https://a.test/x)). Three"]
+
+
+def test_live_draft_never_goes_back_to_the_top_for_a_rewrite():
+    draft = live_draft.Draft()
+    draft.finished("plan", _plan(1))
+    draft.finished("write", {"sections": [(0, "the first draft")]})
+    assert draft.reveal() == "the"
+    draft.token("revision", "a rewrite ")
+    draft.finished("revise", {"draft": "a rewrite, complete"})
+    assert draft.reveal() == "the first" and draft.readable() == "the first draft"
+
+
+def test_the_page_keeps_one_pace_however_much_is_waiting():
+    draft = live_draft.Draft()
+    draft.finished("plan", _plan(1))
+    draft.finished("write", {"sections": [(0, "word " * 1000)]})
+    assert [len(draft.reveal().split()) for _ in range(3)] == [1, 2, 3]
+
+
+def test_beats_keep_coming_while_the_pipeline_is_busy_and_errors_come_through():
+    def events():
+        yield "first"
+        time.sleep(0.1)
+        raise RuntimeError("model unavailable")
+
+    seen = []
+    with pytest.raises(RuntimeError, match="model unavailable"):
+        for event in live_draft.paced(events(), frame=0.01):
+            seen.append(event)
+    assert seen[0] == "first" and seen.count(None) >= 3
 
 
 def test_dashboard_counts_sections_and_escapes_text():

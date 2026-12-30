@@ -31,7 +31,8 @@ def _messages(system: str, user: str) -> list:
 
 def ask(system: str, user: str) -> str:
     chain = _model(config.text_model()) | StrOutputParser()
-    return chain.invoke(_messages(system, user), config={"metadata": {"part": part.get()}}).strip()
+    pieces = chain.stream(_messages(system, user), config={"metadata": {"part": part.get()}})
+    return "".join(pieces).strip()
 
 
 def ask_structured(schema: Type[T], system: str, user: str) -> T:

@@ -240,7 +240,7 @@ While the run is going, the page shows the text on the left as it is written and
 - A finished step says "Complete" with **the time it took**. The step now running has a blue outline, says "In process", and the line leading to it is dashed and moving.
 - A step that is not needed has a dashed border and says "Skipped".
 - The Writers card counts the sections as they arrive, and the Critic card shows each score.
-- **Live draft**: the plan's sections fill in word by word while the Writers work side by side, and a rewrite by the Reviser replaces them. Links to pages the research did not find are removed, as in the finished document.
+- **Live draft**: the first draft appears word by word from the top, about 20 words a second. The work and the showing are separate: the agents carry on in the background at full speed, including the review and any rewrite, and the finished page opens as soon as the last word is up. A later section's words are held until the ones above it are on the page. A rewrite does not restart the box; it is in the finished document. The diagram marks the run finished at the same moment the words end.
 - A label in the bottom right corner of the diagram says in one sentence what is happening. If a run stops, the failed step turns red and the reason is shown above the graph.
 
 With four sections and one revision, a researched run makes **10 AI calls**: router 1, reader 1, planner 1, writers 4, critic 2, reviser 1. The most any run can make is **18** (8 writers, 4 critic calls, 3 revisions and the 3 single steps), not counting retries after a failed call.

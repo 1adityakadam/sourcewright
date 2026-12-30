@@ -6,6 +6,7 @@ from streamlit.testing.v1 import AppTest
 
 from sourcewright import citations, limits, nodes, storage, visitor, web
 from sourcewright.models import Plan, Review, Route, Section, Selection, Source
+from ui import live_draft
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
 PAGE = "https://example.com/a"
@@ -96,6 +97,24 @@ def test_the_generate_button_is_off_only_while_a_run_is_going(world, monkeypatch
     monkeypatch.setattr(web, "read_page", lambda url: seen.append(app.session_state) or "page text")
     generate(app)
     assert seen and not button(app, "Generate").disabled and "pending" not in app.session_state
+
+
+def test_the_run_slot_is_free_while_the_last_words_are_still_showing(world, monkeypatch):
+    monkeypatch.setenv("MAX_CONCURRENT_RUNS", "1")
+    monkeypatch.setattr(limits, "_slots", {})
+    monkeypatch.setattr(live_draft, "FRAME", 0.001)
+    words, free = live_draft.Draft.reveal, []
+
+    def reveal(draft):
+        gate = limits._slots["run"]
+        free.append(gate.acquire(blocking=False))
+        if free[-1]:
+            gate.release()
+        return words(draft)
+
+    monkeypatch.setattr(live_draft.Draft, "reveal", reveal)
+    app = generate(session())
+    assert free[-1] and app.session_state["result"]["title"].startswith("How")
 
 
 def test_a_failed_run_reports_it_and_switches_the_button_back_on(world):

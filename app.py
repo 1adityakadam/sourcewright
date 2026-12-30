@@ -121,42 +121,53 @@ def stop_with(kind: str, message: str) -> None:
     st.rerun()
 
 
-def run_pipeline(canvas, owner: str, request: tuple) -> None:
-    """Run the graph once: the words as they are written on the left, the pipeline picture on the right."""
+def run_pipeline(canvas, owner: str, request: tuple):
+    """Run the graph once: the draft word by word on the left, the pipeline picture on the right.
+
+    Returns when the work is done, which is usually before the page has shown every word. The function it
+    returns shows the rest.
+    """
     progress = graph_view.Progress(request[0].strip(), request[1])
     progress.start()
     draft = live_draft.Draft()
     draft_side, graph_side = canvas.container(key="running").columns([2, 3], gap="medium")
     with draft_side:
         st.markdown("**Live draft**")
-        page = st.container(height=480, key="livedraft").empty()
+        page = st.container(height=480, key="livedraft", autoscroll=True).empty()
     picture = graph_side.empty()
     theme.draw(graph_view.render(progress), picture)
     page.caption(live_draft.WAITING)
-    drawn = 0.0
     try:
         graph = load_graph()
         inputs = graph.request(*request, owner=owner)
-        for kind, key, update in graph.stream_events(inputs):
+        for event in live_draft.paced(graph.stream_events(inputs)):
+            if event is None:  # the next beat: add the next word
+                text = draft.reveal()
+                if text:
+                    page.markdown(text)
+                continue
+            kind, key, update = event
             if kind == "token":
                 draft.token(update["part"], update["text"])
-                if time.monotonic() - drawn < 0.25:  # words arrive faster than the page is worth redrawing
-                    continue
+                continue
+            progress.advance(key, update, inputs["target_score"], inputs["max_revisions"])
+            draft.finished(key, update)
+            if key == "finish":  # the result is ready now; the graph says so when the words are all up
+                set_result(storage.load(Path(update["run_dir"])), owner)
             else:
-                progress.advance(key, update, inputs["target_score"], inputs["max_revisions"])
                 theme.draw(graph_view.render(progress), picture)
-                draft.finished(key, update)
-                if key == "finish":
-                    set_result(storage.load(Path(update["run_dir"])), owner)
-            text = draft.markdown()
-            if text:
-                page.markdown(text)
-                drawn = time.monotonic()
     except Exception as error:
         progress.fail()
         st.session_state.failed = progress
         stop_with("error", f"The run stopped: {error}")
-    st.rerun()
+
+    def show_the_rest() -> None:
+        while text := draft.reveal():
+            page.markdown(text)
+            time.sleep(live_draft.FRAME)
+        theme.draw(graph_view.render(progress), picture)
+
+    return show_the_rest
 
 
 def run_within_limits(canvas, body, owner: str, request: tuple) -> None:
@@ -168,9 +179,11 @@ def run_within_limits(canvas, body, owner: str, request: tuple) -> None:
                 stop_with("warning", refusal)
             st.session_state.pop("result", None)
             body.empty()  # clear the previous result so it does not linger under the live graph
-            run_pipeline(canvas, owner, request)
+            show_the_rest = run_pipeline(canvas, owner, request)
     except limits.Busy as busy:
         stop_with("warning", str(busy))
+    show_the_rest()  # outside the slot: showing words costs nothing and must not keep others waiting
+    st.rerun()  # straight to the finished page
 
 
 def show(result: dict) -> None:
